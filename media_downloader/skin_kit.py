@@ -209,6 +209,26 @@ class ArtButton(HoverGrow, QAbstractButton):
     def sizeHint(self):
         return QSize(self._pm.width(), self._pm.height())
 
+    def _round_art(self) -> QPixmap:
+        """The crop scaled to the current size and cut to an anti-aliased circle (cached)."""
+        dpr = self.devicePixelRatioF()
+        key = (self.width(), self.height(), dpr)
+        if getattr(self, "_round_key", None) != key:
+            pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.transparent)
+            q = QPainter(pm)
+            q.setRenderHint(QPainter.Antialiasing)
+            q.setRenderHint(QPainter.SmoothPixmapTransform)
+            q.drawPixmap(self.rect(), self._pm)
+            q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+            q.setPen(Qt.NoPen)
+            q.setBrush(Qt.white)
+            q.drawEllipse(QRectF(self.rect()).adjusted(3, 3, -3, -3))
+            q.end()
+            self._round_key, self._round_pm = key, pm
+        return self._round_pm
+
     def _shape_path(self) -> QPainterPath:
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         path = QPainterPath()
@@ -224,7 +244,10 @@ class ArtButton(HoverGrow, QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.drawPixmap(self.rect(), self._pm)
+        if self.shape == "round":
+            p.drawPixmap(0, 0, self._round_art())
+        else:
+            p.drawPixmap(self.rect(), self._pm)
         shape = self._shape_path()
         if not self.isEnabled():
             p.fillPath(shape, QColor(7, 11, 14, 150))
@@ -554,6 +577,8 @@ def kit_css(mono: str) -> str:
         padding: 0 8px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
     }}
     QLineEdit:focus {{ border-color: {PHOS_HI}; }}
+    QLineEdit#url {{ border-color: {PINK}; }}               /* the link field is pink (Tom) */
+    QLineEdit#url:focus {{ border-color: #ff9ad4; }}
     QLineEdit[error="true"] {{ border-color: {PINK}; }}
     QComboBox {{
         color: #04161a; font-size: {fs}; padding-left: 14px;
@@ -636,6 +661,7 @@ class KitWindow(MainWindow):
 
         # ---- link + format
         self.url_edit = place(QLineEdit(), "url")
+        self.url_edit.setObjectName("url")
         self.url_edit.setPlaceholderText("Paste a YouTube or X link")
         self.url_edit.setAccessibleName("Link")
         self.url_edit.returnPressed.connect(self._add_job)
