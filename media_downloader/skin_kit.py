@@ -209,6 +209,18 @@ class ArtButton(HoverGrow, QAbstractButton):
     def sizeHint(self):
         return QSize(self._pm.width(), self._pm.height())
 
+    # the button's own ring inside its crop (crop pixels): the rest of the crop is shell rim,
+    # which must not be enlarged with the button
+    RINGS = {"queue": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
+
+    def _ring_rect(self) -> QRectF:
+        ring = self.RINGS.get(self.objectName())
+        if not ring:
+            return QRectF(self.rect()).adjusted(3, 3, -3, -3)
+        sx, sy = self.width() / self._pm.width(), self.height() / self._pm.height()
+        x, y, w, h = ring
+        return QRectF(x * sx, y * sy, w * sx, h * sy)
+
     def _round_art(self) -> QPixmap:
         """The crop scaled to the current size and cut to an anti-aliased circle (cached)."""
         dpr = self.devicePixelRatioF()
@@ -220,11 +232,11 @@ class ArtButton(HoverGrow, QAbstractButton):
             q = QPainter(pm)
             q.setRenderHint(QPainter.Antialiasing)
             q.setRenderHint(QPainter.SmoothPixmapTransform)
-            q.drawPixmap(self.rect(), self._pm)
-            q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
             q.setPen(Qt.NoPen)
             q.setBrush(Qt.white)
-            q.drawEllipse(QRectF(self.rect()).adjusted(3, 3, -3, -3))
+            q.drawEllipse(self._ring_rect())                 # soft-edged circle first...
+            q.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            q.drawPixmap(self.rect(), self._pm)              # ...then the art only inside it
             q.end()
             self._round_key, self._round_pm = key, pm
         return self._round_pm
@@ -233,7 +245,7 @@ class ArtButton(HoverGrow, QAbstractButton):
         r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
         path = QPainterPath()
         if self.shape == "round":
-            path.addEllipse(r.adjusted(2, 2, -2, -2))
+            path.addEllipse(self._ring_rect())
         elif self.shape == "pill":
             path.addRoundedRect(r, r.height() / 2, r.height() / 2)
         else:
