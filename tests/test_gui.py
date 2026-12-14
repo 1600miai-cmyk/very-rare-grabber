@@ -281,7 +281,12 @@ def test_kit_secret_saturn_movie():
     assert w._secret and w._secret_x.isVisible()
     assert not w.download_btn.isVisible() and not w.url_edit.isVisible()
     assert w.canvas.movie.width() > 4                  # real frames arrive
+    assert w._secret_vol.isVisible()
+    w._secret_vol.set_value(0.5)
+    assert abs(w._player.volume - 0.5) < 1e-6
+    w._secret_vol.set_value(1.0)
     w._secret_x.click()
     _wait(app, lambda: w.download_btn.isVisible(), 5)
     assert not w._secret and w.canvas.movie is None and not w._secret_x.isVisible()
+    assert not w._secret_vol.isVisible()
     _done(w, app)

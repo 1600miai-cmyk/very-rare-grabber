@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -38,8 +39,13 @@ def probe(ff: str, path: str) -> tuple[int, int, float]:
 
 
 class MoviePlayer:
-    def __init__(self, path: str, on_frame, on_end, max_w: int = 720):
+    def __init__(self, path: str, on_frame, on_end, max_w: int = 720, volume: float = 1.0):
         self.path, self.on_frame, self.on_end, self.max_w = path, on_frame, on_end, max_w
+        self.volume = volume
+        self._t0: float | None = None
+        self._ff: str | None = None
+        self._vol_timer: threading.Timer | None = None
+        self._extra: list[str] = []
         self._stop = threading.Event()
         self._proc: subprocess.Popen | None = None
         self._wav: str | None = None
@@ -47,9 +53,38 @@ class MoviePlayer:
     def start(self):
         threading.Thread(target=self._run, daemon=True).start()
 
+    def set_volume(self, v: float):
+        """Change the soundtrack volume while it plays (0..1)."""
+        self.volume = max(0.0, min(1.0, v))
+        if sys.platform == "win32":
+            sound.set_win_volume(self.volume)          # live
+            return
+        # afplay/paplay can't change volume while playing: restart the sound at the same spot
+        if self._vol_timer:
+            self._vol_timer.cancel()
+        self._vol_timer = threading.Timer(0.25, self._restart_audio)
+        self._vol_timer.daemon = True
+        self._vol_timer.start()
+
+    def _restart_audio(self):
+        if self._stop.is_set() or self._t0 is None or not self._wav or not self._ff:
+            return
+        pos = time.monotonic() - self._t0
+        fd, part = tempfile.mkstemp(prefix="vrg_saturn_", suffix=".wav")
+        os.close(fd)
+        self._extra.append(part)
+        subprocess.run([self._ff, "-v", "error", "-y", "-ss", f"{pos + 0.15:.3f}", "-i", self._wav,
+                        "-af", f"volume={self.volume:.2f}", part], stdin=subprocess.DEVNULL, **_no_window())
+        if not self._stop.is_set():
+            sound.stop()
+            sound.play_file(part)
+
     def stop(self):
         self._stop.set()
+        if self._vol_timer:
+            self._vol_timer.cancel()
         sound.stop()
+        sound.set_win_volume(1.0)
         if self._proc and self._proc.poll() is None:
             self._proc.kill()
 
@@ -63,8 +98,16 @@ class MoviePlayer:
                 w, h = self.max_w, round(h * self.max_w / w / 2) * 2
             fd, self._wav = tempfile.mkstemp(prefix="vrg_saturn_", suffix=".wav")
             os.close(fd)
+            self._ff = ff
             subprocess.run([ff, "-v", "error", "-y", "-i", self.path, "-vn", "-ac", "2", "-ar", "44100",
                             self._wav], stdin=subprocess.DEVNULL, **_no_window())
+            first = self._wav
+            if sys.platform != "win32" and self.volume < 0.999:
+                fd, first = tempfile.mkstemp(prefix="vrg_saturn_", suffix=".wav")
+                os.close(fd)
+                self._extra.append(first)
+                subprocess.run([ff, "-v", "error", "-y", "-i", self._wav, "-af", f"volume={self.volume:.2f}",
+                                first], stdin=subprocess.DEVNULL, **_no_window())
             if self._stop.is_set():
                 return
             self._proc = subprocess.Popen(
@@ -73,8 +116,9 @@ class MoviePlayer:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 bufsize=w * h * 3 * 4, **_no_window())
             size = w * h * 3
-            sound.play_file(self._wav)
-            t0 = time.monotonic()
+            sound.set_win_volume(self.volume)
+            sound.play_file(first)
+            t0 = self._t0 = time.monotonic()
             n = 0
             while not self._stop.is_set():
                 data = self._proc.stdout.read(size)
@@ -97,12 +141,14 @@ class MoviePlayer:
                 self.on_end()
             else:
                 sound.stop()
+            sound.set_win_volume(1.0)
             threading.Thread(target=self._cleanup, daemon=True).start()
 
     def _cleanup(self):
         time.sleep(1.0)                              # Windows may still hold the file a moment
-        if self._wav:
+        for f in [self._wav, *self._extra]:
             try:
-                os.remove(self._wav)
+                if f:
+                    os.remove(f)
             except OSError:
                 pass
