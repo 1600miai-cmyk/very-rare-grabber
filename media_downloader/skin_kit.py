@@ -33,7 +33,7 @@ CHARCOAL, CYAN, MINT, PINK = "#070b0e", "#05eded", "#e1ffff", "#ff64bd"
 DIM = "#6fb9b9"
 # blue phosphor CRT inside the display
 PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = "#a3c4d9", "#5f7f99", "#dbe7ee", "#6f9cbd"   # faded phosphor
-CRT_BG, CRT_CORE, GLOW = "#05090f", "#1a3047", "#5d8fb8"
+CRT_BG, CRT_CORE, GLOW = "#2e0d1d", "#8c3c5e", "#d77aa0"   # tube: Miku-mouth pink
 
 with open(os.path.join(KIT, "layout.json")) as _f:
     LAYOUT: dict[str, list[int]] = json.load(_f)
@@ -455,7 +455,7 @@ class VolumeControl(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         p.setPen(QColor(PHOS_LINE))
-        p.setBrush(QColor(1, 8, 22, 200))
+        p.setBrush(QColor(38, 8, 22, 200))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setRenderHint(QPainter.Antialiasing, False)
         ink = QColor(PHOS_HI if self.underMouse() else PHOS)
@@ -514,7 +514,7 @@ class SegmentBar(QWidget):
         bw = 2
         r = QRectF(self.rect()).adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(1, 8, 22, 210))
+        p.setBrush(QColor(38, 8, 22, 210))
         p.drawRoundedRect(r, 6, 6)
         inner = r.adjusted(4, 4, -4, -4)
         seg, gap = 10, 2
@@ -600,14 +600,14 @@ class CRTOverlay(QWidget):
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
         # scanlines
         for y in range(0, h, 3):
-            p.fillRect(QRectF(0, y + 2, w, 1), QColor(0, 3, 12, 105))
+            p.fillRect(QRectF(0, y + 2, w, 1), QColor(18, 0, 8, 100))
         # faded phosphor haze: washes out every colour on the glass a little
-        p.fillRect(QRectF(0, 0, w, h), QColor(150, 175, 195, 38))
+        p.fillRect(QRectF(0, 0, w, h), QColor(240, 185, 210, 30))
         # vignette: tube corners fall off into black
         g = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.62)
         g.setColorAt(0.0, QColor(0, 0, 0, 0))
-        g.setColorAt(0.6, QColor(0, 2, 10, 25))
-        g.setColorAt(1.0, QColor(0, 2, 10, 185))
+        g.setColorAt(0.6, QColor(16, 0, 8, 25))
+        g.setColorAt(1.0, QColor(16, 0, 8, 175))
         p.fillRect(QRectF(0, 0, w, h), g)
         # curved glass reflection, upper left
         refl = QPainterPath()
@@ -756,7 +756,7 @@ def kit_css(mono: str) -> str:
     * {{ font-family: "{mono}"; color: {PHOS}; font-size: {fs}; }}
     QToolTip {{ background: {CHARCOAL}; color: {MINT}; border: 1px solid {CYAN}; font-size: 16px; }}
     QLineEdit {{
-        background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
+        background: rgba(38, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
         padding: 0 8px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
     }}
     QLineEdit:focus {{ border-color: {PHOS_HI}; }}
