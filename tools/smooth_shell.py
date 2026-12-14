@@ -41,7 +41,20 @@ def main(kit: str):
     solid = ndimage.binary_opening(solid, disk(3))            # drop stray specks
     solid = ndimage.binary_erosion(solid, disk(3))            # cut the stair-stepped dark outline
     alpha = ndimage.gaussian_filter(solid.astype(np.float32), 2.6)   # soft, rounded edge
-    rgb = np.where(cur[..., 3:4] > 200, cur[..., :3], raw[..., :3])
+    rgb = np.where(cur[..., 3:4] > 200, cur[..., :3], raw[..., :3]).astype(np.float32)
+    # thin dark crevices (tail against head) are stair-stepped in the raster: repaint them
+    # from the neighbouring colours, then lay a soft anti-aliased shadow line back on top.
+    # Thick dark parts (the ties' black bands) are kept as they are.
+    inside = solid & bg
+    thick = ndimage.binary_dilation(ndimage.binary_opening(inside, disk(7)), disk(3))
+    crevice = inside & ~thick
+    repaint = ndimage.binary_dilation(crevice, disk(3)) & solid & ~thick   # + its jagged rim
+    _, (iy, ix) = ndimage.distance_transform_edt(repaint, return_indices=True)
+    rgb = rgb[iy, ix]
+    shade = ndimage.gaussian_filter(crevice.astype(np.float32), 2.0)
+    shade = np.clip(shade * 1.5, 0, 0.75)[..., None]
+    rgb = rgb * (1 - shade) + np.array([6, 40, 46], np.float32) * shade
+    rgb = rgb.round().clip(0, 255).astype(np.uint8)
     out = np.dstack([rgb, (alpha * 255).round().astype(np.uint8)])
     img = QImage(out.tobytes(), out.shape[1], out.shape[0], out.shape[1] * 4, QImage.Format_RGBA8888)
     img.convertToFormat(QImage.Format_ARGB32).save(OUT)
