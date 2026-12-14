@@ -11,7 +11,7 @@ on:
 
 concurrency:
   group: release
-  cancel-in-progress: true   # a newer push replaces an older build
+  cancel-in-progress: false  # let a build finish; only the newest waiting push runs next
 
 permissions:
   contents: write   # lets the workflow create the release
