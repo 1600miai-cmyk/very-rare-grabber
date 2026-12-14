@@ -30,17 +30,28 @@ def main():
             blur = ndimage.uniform_filter(out[..., c], 3)
             out[..., c] = np.where(icon, blur, a[..., c])
     img = Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA")
-    # draw the "i" at 4x and shrink, for smooth edges like the art
+    # Y2K pixel-art "i" in a pixel ring, built from square blocks like the stats icon
+    GRID = ["..#####..",
+            ".#.....#.",
+            "#...#...#",
+            "#.......#",
+            "#...#...#",
+            "#...#...#",
+            "#..###..#",
+            ".#.....#.",
+            "..#####.."]
     S = 4
+    cell, gap = 9, 1.6                                     # crop pixels
     big = Image.new("L", (w * S, h * S), 0)
     d = ImageDraw.Draw(big)
-    ix = cx * S
-    sw = 13 * S                                            # stroke width
-    d.rectangle([ix - sw / 2, (cy - 30) * S, ix + sw / 2, (cy - 30) * S + sw], fill=255)        # dot
-    d.rectangle([ix - sw / 2, (cy - 12) * S, ix + sw / 2, (cy + 26) * S], fill=255)              # stem
-    d.rectangle([ix - sw / 2 - 7 * S, (cy - 12) * S, ix + sw / 2, (cy - 12) * S + 6 * S], fill=255)   # top serif
-    d.rectangle([ix - sw / 2 - 7 * S, (cy + 20) * S, ix + sw / 2 + 7 * S, (cy + 26) * S], fill=255)   # base
-    mask = big.resize((w, h), Image.LANCZOS).filter(ImageFilter.GaussianBlur(0.3))
+    n = len(GRID)
+    x0, y0 = cx - n * cell / 2, cy - n * cell / 2
+    for j, row in enumerate(GRID):
+        for i, ch in enumerate(row):
+            if ch == "#":
+                x, y = x0 + i * cell, y0 + j * cell
+                d.rectangle([(x + gap / 2) * S, (y + gap / 2) * S, (x + cell - gap / 2) * S, (y + cell - gap / 2) * S], fill=255)
+    mask = big.resize((w, h), Image.LANCZOS)
     ink = Image.new("RGBA", (w, h), (8, 14, 16, 255))
     img.paste(ink, (0, 0), mask)
     img.save(os.path.join(KIT, "info.png"))
