@@ -290,3 +290,27 @@ def test_kit_secret_saturn_movie():
     assert not w._secret and w.canvas.movie is None and not w._secret_x.isVisible()
     assert not w._secret_vol.isVisible()
     _done(w, app)
+
+
+def test_kit_info_button():
+    app = QApplication.instance() or QApplication([])
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog, QLabel
+    w = _kit(app)
+    assert w.info_btn.toolTip() == "About"
+    w.settings.setValue("stats/count", 3)
+    w.settings.setValue("stats/bytes", 2_500_000)
+    seen = {}
+
+    def look():
+        for d in app.topLevelWidgets():
+            if isinstance(d, QDialog) and d.isVisible():
+                seen["text"] = [lab.text() for lab in d.findChildren(QLabel)]
+                d.accept()
+    QTimer.singleShot(200, look)
+    w._show_info()
+    text = " ".join(seen["text"])
+    assert "very-rare-grabber" in text and "MADE BY VERY RARE" in text and "2027" in text
+    assert "3" in seen["text"] and "2.5 MB" in seen["text"]
+    w.settings.clear()
+    w.close()

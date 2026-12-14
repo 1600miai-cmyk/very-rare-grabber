@@ -164,6 +164,13 @@ def mix(a: QColor, b: QColor, t: float) -> QColor:
                   round(a.blue() + (b.blue() - a.blue()) * t), round(a.alpha() + (b.alpha() - a.alpha()) * t))
 
 
+def human_size(n: int) -> str:
+    for unit, div in (("GB", 1e9), ("MB", 1e6), ("KB", 1e3)):
+        if n >= div:
+            return f"{n / div:.1f} {unit}"
+    return f"{n} B"
+
+
 def kit_pixmap(name: str) -> QPixmap:
     return QPixmap(os.path.join(KIT, name + ".png"))
 
@@ -239,14 +246,14 @@ class HoverGrow:
 class ArtButton(HoverGrow, QAbstractButton):
     """A button drawn with its crop from the kit; hover brightens, press darkens."""
 
-    def __init__(self, name: str, tip: str, shape: str = "pill", parent=None):
+    def __init__(self, name: str, tip: str, shape: str = "pill", parent=None, art: str = ""):
         super().__init__(parent)
         self.setObjectName(name)
         self.shape = shape          # "round", "pill" or "text"
         self._hover_init()
         if shape == "round":
             self.GROW = 0.09
-        self._pm = phosphor(kit_pixmap(name)) if shape == "text" else kit_pixmap(name)
+        self._pm = phosphor(kit_pixmap(art or name)) if shape == "text" else kit_pixmap(art or name)
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
@@ -258,7 +265,7 @@ class ArtButton(HoverGrow, QAbstractButton):
 
     # the button's own ring inside its crop (crop pixels): the rest of the crop is shell rim,
     # which must not be enlarged with the button
-    RINGS = {"queue": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
+    RINGS = {"queue": (10, 7, 115, 120), "info": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
 
     def _ring_rect(self) -> QRectF:
         ring = self.RINGS.get(self.objectName())
@@ -859,7 +866,10 @@ class KitWindow(MainWindow):
         # ---- shell buttons
         self.min_btn = art("minimize", "Minimize", self.showMinimized, "round")
         self.close_btn = art("close", "Close", self.close, "round")
-        self.queue_btn = art("queue", "Queue", self._show_queue, "round")
+        # the top side button (the kit's "queue" spot) shows the app info
+        self.info_btn = place(ArtButton("info", "About", "round", art="info"), "queue")
+        self.info_btn.clicked.connect(self._show_info)
+        self.queue_btn = self.info_btn          # old name, kept for callers
         self.stats_btn = art("stats", "Stats", self._show_stats, "round")
 
         # ---- link + format
@@ -1458,6 +1468,44 @@ class KitWindow(MainWindow):
         row.addWidget(close)
         lay.addLayout(row)
         d.resize(380, 210)
+        d.move(self.geometry().center() - d.rect().center())
+        d.exec()
+
+    REPO_URL = "https://github.com/1600miai-cmyk/very-rare-grabber"
+
+    def _show_info(self):
+        from . import __build__, __version__
+        d, lay = self._popup("Info")
+        s = self.settings
+        count = int(s.value("stats/count", 0))
+        ver = f"v{__version__}" + (f" build {__build__}" if __build__ else "")
+        link = QLabel(f'<a href="{self.REPO_URL}" style="color:{PHOS_HI}; text-decoration:underline;">{ver}</a>')
+        link.setObjectName("infoVersion")
+        link.setTextFormat(Qt.RichText)
+        link.setOpenExternalLinks(True)
+        link.setToolTip(self.REPO_URL)
+        link.setCursor(Qt.PointingHandCursor)
+        link.setAlignment(Qt.AlignCenter)
+        lay.addWidget(link)
+        for text in ("MADE BY VERY RARE", "2027"):
+            lab = QLabel(text)
+            lab.setAlignment(Qt.AlignCenter)
+            lay.addWidget(lab)
+        lay.addSpacing(4)
+        for k, v in (("Media downloaded", str(count)),
+                     ("Total size", human_size(int(s.value("stats/bytes", 0))))):
+            r = QHBoxLayout()
+            r.setSpacing(12)
+            a, b = QLabel(k), QLabel(v)
+            a.setStyleSheet(f"color: {PHOS_DIM};")
+            r.addWidget(a)
+            r.addStretch(1)
+            r.addWidget(b)
+            lay.addLayout(r)
+        close = QPushButton("Close")
+        close.clicked.connect(d.accept)
+        lay.addWidget(close, alignment=Qt.AlignRight)
+        d.resize(320, 10)
         d.move(self.geometry().center() - d.rect().center())
         d.exec()
 
