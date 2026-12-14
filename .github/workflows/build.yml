@@ -2,7 +2,8 @@ name: Build and release
 
 # Every push to main builds Windows, macOS and Linux; each one uploads its files to the
 # GitHub release named after the version in media_downloader/__init__.py ("vX.Y.Z") as
-# soon as it is built. Bump the version to make installed apps offer the update.
+# soon as it is built, with build-<os>.txt holding the run number: installed apps compare
+# it with their own __build__, so every push is offered by the Update button.
 
 on:
   workflow_dispatch:
@@ -38,8 +39,19 @@ jobs:
         run: python -m pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Stamp build number
+        shell: bash
+        run: |
+          sed -i.bak "s/^__build__ = .*/__build__ = ${{ github.run_number }}/" media_downloader/__init__.py
+          rm -f media_downloader/__init__.py.bak
+          cat media_downloader/__init__.py
       - name: Build
         run: python build.py
+      - name: Build number file
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in Windows) P=windows;; macOS) P=macos;; *) P=linux;; esac
+          echo "${{ github.run_number }}" > "dist/build-$P.txt"
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: bash
@@ -77,4 +89,4 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/*.dmg
-
+            dist/build-*.txt
