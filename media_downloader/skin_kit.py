@@ -576,7 +576,7 @@ class KitCanvas(QWidget):
     movie: QImage | None = None
 
     def set_movie(self, img: QImage | None):
-        """Secret mode: a full, untinted picture fitted into the display (no title)."""
+        """Secret mode: a full, untinted picture filling the whole display (no title)."""
         self.movie = img
         self.update(SCREEN.boundingRect().toAlignedRect())
 
@@ -638,7 +638,7 @@ class KitCanvas(QWidget):
             p.setClipPath(SCREEN)
             p.fillRect(box, QColor(0, 0, 0))
             iw, ih = self.movie.width(), self.movie.height()
-            k = min(box.width() / iw, box.height() / ih)                # whole picture visible
+            k = max(box.width() / iw, box.height() / ih)                # fill the whole mouth
             tgt = QRectF(0, 0, iw * k, ih * k)
             tgt.moveCenter(box.center())
             p.drawImage(tgt, self.movie)
