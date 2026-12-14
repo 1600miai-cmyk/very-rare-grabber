@@ -40,3 +40,23 @@ def test_removal_waits_for_process_then_deletes(tmp_path):
         time.sleep(0.1)
     assert not fake.exists()
     assert (tmp_path / "keep.mp3").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="windows .bat path")
+def test_windows_removal_waits_then_deletes(tmp_path):
+    fake = tmp_path / "VeryRareGrabber-copy"
+    (fake / "media_downloader").mkdir(parents=True)
+    (fake / "main.py").write_text("")
+    (fake / "media_downloader" / "core.py").write_text("")
+    (tmp_path / "keep.mp3").write_text("x")
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(4)"])
+    uninstall.schedule_removal(str(fake), pid=sleeper.pid)
+    time.sleep(2)
+    assert fake.exists()            # still running -> not deleted yet
+    sleeper.wait()
+    for _ in range(150):
+        if not fake.exists():
+            break
+        time.sleep(0.1)
+    assert not fake.exists()
+    assert (tmp_path / "keep.mp3").exists()

@@ -49,19 +49,32 @@ def schedule_removal(root: str, pid: int | None = None) -> str:
     pid = pid or os.getpid()
     if os.name == "nt":
         script = os.path.join(tempfile.gettempdir(), f"vrg_uninstall_{pid}.bat")
-        with open(script, "w", encoding="utf-8") as f:
+        sys32 = r"%SystemRoot%\System32"
+        with open(script, "w", encoding="mbcs", errors="replace") as f:
             f.write(
                 "@echo off\r\n"
+                # wait for the app to exit (full paths: Git's find.exe etc. must not be used;
+                # ping instead of timeout, which fails without a console)
                 ":wait\r\n"
-                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && '
-                "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
-                # installed with the setup .exe: let its uninstaller also remove shortcuts
-                f'if exist "{root}\\unins000.exe" "{root}\\unins000.exe" /VERYSILENT /NORESTART\r\n'
-                f'rmdir /s /q "{root}"\r\n'
+                f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
+                f'&& ({sys32}\\PING.EXE -n 2 127.0.0.1 >nul & goto wait)\r\n'
+                f'{sys32}\\PING.EXE -n 2 127.0.0.1 >nul\r\n'
+                # installed with the setup .exe: its uninstaller removes shortcuts + the
+                # "Apps" entry (it copies itself to %TEMP% and returns at once)
+                f'if exist "{root}\\unins000.exe" "{root}\\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART\r\n'
+                # then make sure the folder is gone, retrying while files are still locked
+                "set n=0\r\n"
+                ":del\r\n"
+                f'if exist "{root}" rmdir /s /q "{root}" 2>nul\r\n'
+                f'if exist "{root}" (set /a n+=1 & if not "!n!"=="30" ({sys32}\\PING.EXE -n 2 127.0.0.1 >nul & goto del))\r\n'
+                f'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Very Rare Grabber.lnk" 2>nul\r\n'
+                f'del "%USERPROFILE%\\Desktop\\Very Rare Grabber.lnk" 2>nul\r\n'
                 'del "%~f0"\r\n'
             )
-        subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(),
-                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
+        subprocess.Popen(["cmd", "/v:on", "/c", script], cwd=tempfile.gettempdir(),
+                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         close_fds=True)
     else:
         script = os.path.join(tempfile.gettempdir(), f"vrg_uninstall_{pid}.sh")
         q = root.replace("'", "'\\''")
