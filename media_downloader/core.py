@@ -44,7 +44,7 @@ FORMATS = {
     "GIF (animated)": "gif",
 }
 
-VIDEO_QUALITIES = ["Best", "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p"]
+VIDEO_QUALITIES = ["2160p (4K)", "1440p", "1080p", "720p", "480p", "360p"]
 AUDIO_QUALITIES = ["320 kbps", "256 kbps", "192 kbps", "128 kbps"]
 GIF_WIDTHS = ["320 px", "480 px", "640 px", "800 px"]
 GIF_FPS = ["10 fps", "15 fps", "20 fps", "25 fps"]
@@ -80,7 +80,7 @@ def _leading_int(text: str) -> Optional[int]:
 class Job:
     url: str
     ext: str                      # mp4 / webm / mp3 / m4a / wav / gif
-    quality: str = "Best"         # entry from qualities_for(ext)
+    quality: str = "1080p"        # entry from qualities_for(ext)
     out_dir: str = field(default_factory=lambda: default_download_dir())
     gif_fps: int = 15
     gif_start: float = 0.0        # seconds

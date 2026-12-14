@@ -22,7 +22,7 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\VeryRareGrabber.exe
 SetupIconFile=..\media_downloader\icon.ico
-CloseApplications=yes
+CloseApplications=force
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -39,3 +39,27 @@ Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; F
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+
+[Code]
+// A copy of the app that is still open (or a leftover hidden one) would lock its files
+// and Setup would stop with "file is already open": close it quietly first.
+procedure CloseRunningApp();
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM VeryRareGrabber.exe', '',
+       SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(700);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseRunningApp();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  CloseRunningApp();
+  Result := True;
+end;

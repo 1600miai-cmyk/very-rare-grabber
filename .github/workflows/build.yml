@@ -71,9 +71,11 @@ jobs:
         shell: bash
         run: |
           chmod +x slimff/* || true
-          F=$(ls "$PWD"/slimff/ffmpeg*)
+          D="$PWD/slimff"
+          if [ "${{ runner.os }}" = Windows ]; then D=$(cygpath -w "$D"); fi
+          F="$D/ffmpeg"; [ "${{ runner.os }}" = Windows ] && F="$D\ffmpeg.exe"
           echo "VRG_FFMPEG=$F" >> "$GITHUB_ENV"
-          echo "$PWD/slimff" >> "$GITHUB_PATH"   # tests run the app's conversions with it
+          echo "$D" >> "$GITHUB_PATH"   # tests run the app's conversions with it
       - name: Tests
         run: python -m pytest -q
         env:
