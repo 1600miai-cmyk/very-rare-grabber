@@ -77,9 +77,11 @@ jobs:
           echo "VRG_FFMPEG=$F" >> "$GITHUB_ENV"
           echo "$D" >> "$GITHUB_PATH"   # tests run the app's conversions with it
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q -rfE --tb=short
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: utf-8
       - name: Stamp build number
         shell: bash
         run: |
