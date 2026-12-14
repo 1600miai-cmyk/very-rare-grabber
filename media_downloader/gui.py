@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from .core import (BROWSERS, FORMATS, GIF_FPS, Downloader, Job,
+from .core import (BROWSERS, FORMATS, GIF_FPS, VIDEO_EXTS, Downloader, Job,
                    default_download_dir, find_deno, find_ffmpeg, qualities_for)
 
 COL_TITLE, COL_FORMAT, COL_STATUS, COL_PROGRESS = range(4)
@@ -333,7 +333,9 @@ class MainWindow(QMainWindow):
         self.gif_box.setVisible(is_gif)
         self.gif_label.setVisible(is_gif)
         self.meta_check.setEnabled(ext not in ("gif", "wav"))
-        if ext in ("mp3", "m4a"):
+        if ext in VIDEO_EXTS:
+            self.quality_combo.setCurrentText("1080p")   # sensible start; the user picks
+        elif ext in ("mp3", "m4a"):
             self.quality_combo.setCurrentText("192 kbps" if ext == "mp3" else "256 kbps")
         elif ext == "gif":
             self.quality_combo.setCurrentText("480 px")
