@@ -82,6 +82,12 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
+      - name: Real YouTube / X downloads (report)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        env:
+          PYTHONUTF8: "1"
+        run: python tools/check_real_downloads.py real-downloads
       - name: Stamp build number
         shell: bash
         run: |
