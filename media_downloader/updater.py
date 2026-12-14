@@ -1,0 +1,237 @@
+"""Self-update from GitHub Releases.
+
+check()    asks GitHub for the latest release of REPO and compares its tag (v1.2.3)
+           with this copy's __version__.
+download() fetches the right file: the built app zip for this OS when running the
+           .exe/.app, else the source zip, and unpacks it in a temp folder.
+apply()    swaps the new files in and restarts the app. A built app can't overwrite
+           itself while running, so a small detached script waits for the app to quit,
+           moves the old folder aside, moves the new one in and starts it.
+
+Your downloads and settings are never touched.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+
+from . import __version__
+from .uninstall import APP_EXE, install_root, looks_like_install
+
+# GitHub "owner/name" the app updates from. VRG_REPO overrides it (handy for testing).
+REPO = "1600miai-cmyk/very-rare-grabber"
+API = "https://api.github.com"
+UA = "VeryRareGrabber-updater"
+
+
+class UpdateError(Exception):
+    pass
+
+
+def repo() -> str:
+    return os.environ.get("VRG_REPO", REPO)
+
+
+def configured() -> bool:
+    return bool(re.fullmatch(r"[\w.-]+/[\w.-]+", repo())) and not repo().startswith("OWNER/")
+
+
+def parse_version(tag: str) -> tuple[int, ...]:
+    nums = re.findall(r"\d+", tag or "")
+    return tuple(int(n) for n in nums[:3]) or (0,)
+
+
+def frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def platform_tag() -> str:
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+
+
+def _context():
+    try:
+        import certifi  # shipped with yt-dlp[default]
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        return ssl.create_default_context()
+
+
+def _get(url: str, accept: str = "application/vnd.github+json", timeout: float = 20):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
+    return urllib.request.urlopen(req, timeout=timeout, context=_context())
+
+
+def check(current: str = __version__) -> dict | None:
+    """Return info about a newer release, or None if this copy is up to date."""
+    if not configured():
+        raise UpdateError("Updates aren't set up yet")
+    try:
+        with _get(f"{API}/repos/{repo()}/releases/latest") as r:
+            rel = json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise UpdateError("No release online yet") from None
+        raise UpdateError(f"GitHub said {e.code}") from None
+    except OSError:
+        raise UpdateError("No internet connection") from None
+    tag = rel.get("tag_name", "")
+    if parse_version(tag) <= parse_version(current):
+        return None
+    want = f"{APP_EXE}-{platform_tag()}.zip"
+    asset = next((a for a in rel.get("assets", []) if a.get("name") == want), None)
+    if frozen():
+        if not asset:
+            raise UpdateError(f"Version {tag} has no {platform_tag()} build yet")
+        url, size = asset["browser_download_url"], asset.get("size", 0)
+    else:
+        url, size = rel.get("zipball_url"), 0
+    return {"version": tag.lstrip("v"), "tag": tag, "url": url, "size": size,
+            "notes": (rel.get("body") or "").strip()}
+
+
+def download(info: dict, progress=lambda done, total: None) -> str:
+    """Download and unpack the update. Returns the folder holding the new app."""
+    work = tempfile.mkdtemp(prefix="vrg_update_")
+    zpath = os.path.join(work, "update.zip")
+    try:
+        with _get(info["url"], accept="application/octet-stream", timeout=60) as r, \
+                open(zpath, "wb") as f:
+            total = int(r.headers.get("Content-Length") or info.get("size") or 0)
+            done = 0
+            while chunk := r.read(256 * 1024):
+                f.write(chunk)
+                done += len(chunk)
+                progress(done, total)
+    except OSError as e:
+        raise UpdateError(f"Download failed: {e}") from None
+    out = os.path.join(work, "new")
+    _unzip(zpath, out)
+    os.remove(zpath)
+    return _new_root(out)
+
+
+def _unzip(zpath: str, out: str):
+    if sys.platform == "darwin" and shutil.which("ditto"):
+        # ditto keeps the .app's symlinks and permissions
+        subprocess.run(["ditto", "-x", "-k", zpath, out], check=True)
+        return
+    with zipfile.ZipFile(zpath) as z:
+        for m in z.infolist():
+            dest = os.path.realpath(os.path.join(out, m.filename))
+            if not dest.startswith(os.path.realpath(out) + os.sep):
+                raise UpdateError("Bad update file")
+            z.extract(m, out)
+            mode = (m.external_attr >> 16) & 0o777
+            if mode:
+                os.chmod(dest, mode)
+
+
+def _new_root(out: str) -> str:
+    """The unpacked app folder: VeryRareGrabber/, VeryRareGrabber.app, or the source folder."""
+    entries = [e for e in os.listdir(out) if not e.startswith(("__MACOSX", "."))]
+    if len(entries) == 1 and os.path.isdir(os.path.join(out, entries[0])):
+        root = os.path.join(out, entries[0])
+    else:
+        root = out
+    if frozen():
+        ok = root.endswith(".app") or any(
+            os.path.isfile(os.path.join(root, n)) for n in (APP_EXE, APP_EXE + ".exe"))
+    else:
+        ok = os.path.isfile(os.path.join(root, "main.py")) and \
+            os.path.isfile(os.path.join(root, "media_downloader", "core.py"))
+    if not ok:
+        raise UpdateError("The update doesn't look like this app")
+    return root
+
+
+def apply(new_root: str, pid: int | None = None) -> None:
+    """Install the unpacked update and restart. Call QApplication.quit() right after."""
+    root = install_root()
+    if not looks_like_install(root):
+        raise UpdateError(f"Can't update this folder automatically:\n{root}")
+    if not frozen():
+        _copy_source(new_root, root)
+        _start([sys.executable, os.path.join(root, "main.py")], root)
+        return
+    # stage next to the app first, so the final swap is a quick rename on the same drive
+    staged = root.rstrip("\\/") + ".new"
+    shutil.rmtree(staged, ignore_errors=True)
+    try:
+        shutil.move(new_root, staged)
+    except OSError as e:
+        raise UpdateError(f"Can't write next to the app: {e}") from None
+    _schedule_swap(root, staged, pid or os.getpid())
+
+
+def _copy_source(src: str, dst: str):
+    """Source install: copy the new files over the old ones (keeps .venv and anything extra)."""
+    for base, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+        rel = os.path.relpath(base, src)
+        os.makedirs(os.path.join(dst, rel), exist_ok=True)
+        for name in files:
+            shutil.copy2(os.path.join(base, name), os.path.join(dst, rel, name))
+
+
+def _start(cmd: list[str], cwd: str):
+    kw = {"cwd": cwd, "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+          "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen(cmd, **kw)
+
+
+def _schedule_swap(root: str, new_root: str, pid: int) -> str:
+    old = root.rstrip("\\/") + ".old"
+    if os.name == "nt":
+        exe = os.path.join(root, APP_EXE + ".exe")
+        script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.bat")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(
+                "@echo off\r\n"
+                ":wait\r\n"
+                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && '
+                "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
+                f'if exist "{old}" rmdir /s /q "{old}"\r\n'
+                ":move\r\n"
+                f'move "{root}" "{old}" >nul 2>&1 || (timeout /t 1 /nobreak >nul & goto move)\r\n'
+                f'move "{new_root}" "{root}" >nul || move "{old}" "{root}" >nul\r\n'
+                f'start "" "{exe}"\r\n'
+                f'rmdir /s /q "{old}"\r\n'
+                'del "%~f0"\r\n'
+            )
+        subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(),
+                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
+        return script
+    q = lambda s: "'" + s.replace("'", "'\\''") + "'"  # noqa: E731
+    if root.endswith(".app"):
+        launch = f"open {q(root)}"
+    else:
+        launch = f"nohup {q(os.path.join(root, APP_EXE))} >/dev/null 2>&1 &"
+    script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.sh")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/bin/sh\n"
+            f"while kill -0 {pid} 2>/dev/null; do sleep 1; done\n"
+            f"rm -rf {q(old)}\n"
+            f"mv {q(root)} {q(old)} || exit 1\n"
+            f"if mv {q(new_root)} {q(root)}; then rm -rf {q(old)}; else mv {q(old)} {q(root)}; fi\n"
+            f"{launch}\n"
+            'rm -f "$0"\n'
+        )
+    os.chmod(script, 0o700)
+    subprocess.Popen(["/bin/sh", script], cwd=tempfile.gettempdir(), start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return script

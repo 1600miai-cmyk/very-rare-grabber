@@ -1,0 +1,564 @@
+"""PySide6 desktop UI."""
+from __future__ import annotations
+
+import os
+import queue
+import subprocess
+import sys
+import traceback
+
+from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QCursor, QDesktopServices, QGuiApplication, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
+    QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from . import __version__
+from .core import (BROWSERS, FORMATS, GIF_FPS, Downloader, Job,
+                   default_download_dir, find_deno, find_ffmpeg, qualities_for)
+
+COL_TITLE, COL_FORMAT, COL_STATUS, COL_PROGRESS = range(4)
+
+
+class _Events:
+    """Thread-safe mailbox: the worker thread posts, the GUI thread drains on a timer.
+    (Avoids any chance of widget code running on the worker thread.)"""
+
+    def __init__(self, name):
+        self.name = name
+        self.box = None
+
+    def emit(self, *args):
+        self.box.put((self.name, args))
+
+
+class Worker(QObject):
+    """Processes jobs one at a time on a background thread."""
+
+    def __init__(self):
+        super().__init__()
+        self.current: Downloader | None = None
+        self.events: queue.Queue = queue.Queue()
+        for n in ("progress", "title", "log", "finished"):
+            ev = _Events(n)
+            ev.box = self.events
+            setattr(self, n, ev)
+
+    @Slot(int, object)
+    def run_job(self, row: int, job: Job):
+        dl = Downloader(
+            job,
+            on_progress=lambda p, s: self.progress.emit(row, p, s),
+            on_log=lambda m: self.log.emit(m),
+            on_title=lambda t: self.title.emit(row, t),
+        )
+        self.current = dl
+        try:
+            path = dl.run()
+            self.finished.emit(row, True, path)
+        except Exception as e:  # noqa: BLE001
+            if dl.cancel_event.is_set():
+                self.finished.emit(row, False, "Cancelled")
+            else:
+                self.log.emit(traceback.format_exc())
+                msg = str(e).replace("ERROR: ", "").strip() or e.__class__.__name__
+                self.finished.emit(row, False, msg)
+        finally:
+            self.current = None
+
+
+class MainWindow(QMainWindow):
+    start_job = Signal(int, object)
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(f"Very Rare Grabber {__version__}")
+        self.resize(900, 640)
+        self.settings = QSettings("VeryRareGrabber", "VeryRareGrabber")
+        self.queue: list[tuple[int, Job]] = []
+        self.busy = False
+        self.results: dict[int, str] = {}
+
+        self._build_ui()
+        self._load_settings()
+
+        self.thread = QThread(self)
+        self.worker = Worker()
+        self.worker.moveToThread(self.thread)
+        self.start_job.connect(self.worker.run_job)
+        self._handlers = {"progress": self._on_progress, "title": self._on_title,
+                          "log": self._append_log, "finished": self._on_finished}
+        self._pump_timer = QTimer(self)
+        self._pump_timer.timeout.connect(self._drain_events)
+        self._pump_timer.start(40)
+        self.thread.start()
+
+        self._check_tools()
+
+    # ---------------------------------------------------------------- UI --
+    def _build_ui(self):
+        root = QWidget()
+        lay = QVBoxLayout(root)
+
+        # URL row
+        url_row = QHBoxLayout()
+        self.url_edit = QLineEdit()
+        self.url_edit.setPlaceholderText("Paste a YouTube or X/Twitter link…")
+        self.url_edit.returnPressed.connect(self._add_job)
+        paste_btn = QPushButton("Paste")
+        paste_btn.clicked.connect(self._paste)
+        url_row.addWidget(QLabel("Link:"))
+        url_row.addWidget(self.url_edit, 1)
+        url_row.addWidget(paste_btn)
+        lay.addLayout(url_row)
+
+        # Options
+        opts = QGroupBox("Options")
+        form = QFormLayout(opts)
+
+        self.format_combo = QComboBox()
+        self.format_combo.addItems(list(FORMATS.keys()))
+        self.format_combo.currentTextChanged.connect(self._on_format_changed)
+        self.quality_combo = QComboBox()
+        fmt_row = QHBoxLayout()
+        fmt_row.addWidget(self.format_combo, 1)
+        self.quality_label = QLabel("Quality:")
+        fmt_row.addWidget(self.quality_label)
+        fmt_row.addWidget(self.quality_combo, 1)
+        form.addRow("Format:", fmt_row)
+
+        # GIF-only options
+        self.gif_box = QWidget()
+        gif_row = QHBoxLayout(self.gif_box)
+        gif_row.setContentsMargins(0, 0, 0, 0)
+        self.gif_fps = QComboBox()
+        self.gif_fps.addItems(GIF_FPS)
+        self.gif_fps.setCurrentText("15 fps")
+        self.gif_start = QDoubleSpinBox()
+        self.gif_start.setRange(0, 36000)
+        self.gif_start.setSuffix(" s")
+        self.gif_start.setDecimals(1)
+        self.gif_dur = QDoubleSpinBox()
+        self.gif_dur.setRange(0, 600)
+        self.gif_dur.setValue(10)
+        self.gif_dur.setSuffix(" s")
+        self.gif_dur.setDecimals(1)
+        self.gif_dur.setSpecialValueText("Whole clip")
+        self.gif_dur.setToolTip("0 = whole clip (long GIFs get very large)")
+        gif_row.addWidget(QLabel("Frame rate:"))
+        gif_row.addWidget(self.gif_fps)
+        gif_row.addWidget(QLabel("Start at:"))
+        gif_row.addWidget(self.gif_start)
+        gif_row.addWidget(QLabel("Length:"))
+        gif_row.addWidget(self.gif_dur)
+        gif_row.addStretch(1)
+        self.gif_label = QLabel("GIF:")
+        form.addRow(self.gif_label, self.gif_box)
+
+        # Output folder
+        out_row = QHBoxLayout()
+        self.out_edit = QLineEdit()
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        open_out = QPushButton("Open")
+        open_out.clicked.connect(lambda: self._open_path(self.out_edit.text()))
+        out_row.addWidget(self.out_edit, 1)
+        out_row.addWidget(browse)
+        out_row.addWidget(open_out)
+        form.addRow("Save to:", out_row)
+
+        # Advanced
+        adv_row = QHBoxLayout()
+        self.cookies_combo = QComboBox()
+        self.cookies_combo.addItems(BROWSERS)
+        self.cookies_combo.setToolTip(
+            "Use your browser's login for posts that need sign-in\n"
+            "(age-restricted YouTube videos, protected/sensitive X posts).")
+        self.meta_check = QCheckBox("Embed title/artist metadata")
+        self.meta_check.setChecked(True)
+        adv_row.addWidget(QLabel("Sign-in cookies from:"))
+        adv_row.addWidget(self.cookies_combo)
+        adv_row.addSpacing(20)
+        adv_row.addWidget(self.meta_check)
+        adv_row.addStretch(1)
+        form.addRow("Advanced:", adv_row)
+        lay.addWidget(opts)
+
+        # Buttons
+        btn_row = QHBoxLayout()
+        self.download_btn = QPushButton("⬇  Download")
+        self.download_btn.setDefault(True)
+        self.download_btn.setMinimumHeight(36)
+        self.download_btn.clicked.connect(self._add_job)
+        self.cancel_btn = QPushButton("Cancel current")
+        self.cancel_btn.clicked.connect(self._cancel)
+        self.cancel_btn.setEnabled(False)
+        self.clear_btn = QPushButton("Clear finished")
+        self.clear_btn.clicked.connect(self._clear_finished)
+        self.uninstall_btn = QPushButton("Uninstall the app")
+        self.uninstall_btn.clicked.connect(self._uninstall)
+        btn_row.addWidget(self.download_btn, 2)
+        btn_row.addWidget(self.cancel_btn, 1)
+        btn_row.addWidget(self.clear_btn, 1)
+        btn_row.addWidget(self.uninstall_btn, 1)
+        lay.addLayout(btn_row)
+
+        # Queue table + log
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Title / link", "Format", "Status", "Progress"])
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(COL_TITLE, QHeaderView.Stretch)
+        hh.setSectionResizeMode(COL_FORMAT, QHeaderView.ResizeToContents)
+        hh.setSectionResizeMode(COL_STATUS, QHeaderView.Interactive)
+        hh.setSectionResizeMode(COL_PROGRESS, QHeaderView.Fixed)
+        self.table.setColumnWidth(COL_STATUS, 260)
+        self.table.setColumnWidth(COL_PROGRESS, 140)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
+        self.table.setToolTip("Double-click a finished download to show it in its folder")
+
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(2000)
+        self.log_view.setPlaceholderText("Log")
+
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(self.table)
+        split.addWidget(self.log_view)
+        split.setSizes([360, 140])
+        lay.addWidget(split, 1)
+
+        self.footer = QLabel()
+        self.footer.setStyleSheet("color: gray;")
+        lay.addWidget(self.footer)
+
+        self.setCentralWidget(root)
+        self._on_format_changed(self.format_combo.currentText())
+
+    # ----------------------------------------------------------- settings --
+    def _load_settings(self):
+        s = self.settings
+        self.out_edit.setText(s.value("out_dir", default_download_dir()))
+        fmt = s.value("format", "MP4 (video)")
+        if fmt in FORMATS:
+            self.format_combo.setCurrentText(fmt)
+        q = s.value("quality", "")
+        if q and self.quality_combo.findText(q) >= 0:
+            self.quality_combo.setCurrentText(q)
+        cb = s.value("cookies", "None")
+        if self.cookies_combo.findText(cb) >= 0:
+            self.cookies_combo.setCurrentText(cb)
+
+    def _save_settings(self):
+        s = self.settings
+        s.setValue("out_dir", self.out_edit.text())
+        s.setValue("format", self.format_combo.currentText())
+        s.setValue("quality", self.quality_combo.currentText())
+        s.setValue("cookies", self.cookies_combo.currentText())
+
+    def _uninstall(self):
+        from .uninstall import install_root, looks_like_install, schedule_removal
+        root = install_root()
+        if not looks_like_install(root):
+            QMessageBox.warning(self, "Uninstall",
+                                f"Can't uninstall automatically from:\n{root}\n\nDelete that folder yourself.")
+            return
+        ans = QMessageBox.question(
+            self, "Uninstall Very Rare Grabber",
+            "This closes the app and deletes it from your computer:\n\n"
+            f"{root}\n\nYour downloaded files are NOT deleted. Continue?",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+        if ans != QMessageBox.Yes:
+            return
+        if self.worker.current:
+            self.worker.current.cancel()
+        self.queue.clear()
+        self._uninstalling = True
+        self.settings.clear()
+        self.settings.sync()
+        try:
+            schedule_removal(root)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.critical(self, "Uninstall failed", str(e))
+            self._uninstalling = False
+            return
+        QApplication.quit()
+
+    def closeEvent(self, ev):
+        if not getattr(self, "_uninstalling", False):
+            self._save_settings()
+        if self.worker.current:
+            self.worker.current.cancel()
+        self.thread.quit()
+        self.thread.wait(3000)
+        super().closeEvent(ev)
+
+    # ------------------------------------------------------------ helpers --
+    def _drain_events(self):
+        for _ in range(200):
+            try:
+                name, args = self.worker.events.get_nowait()
+            except queue.Empty:
+                return
+            self._handlers[name](*args)
+
+    def _check_tools(self):
+        ff = find_ffmpeg()
+        dn = find_deno()
+        bits = [f"ffmpeg: {'found' if ff else 'MISSING'}",
+                f"JS runtime (Deno): {'found' if dn else 'missing, some YouTube formats may be unavailable'}"]
+        self.footer.setText("   ·   ".join(bits) + "   ·   Only download content you have the rights to.")
+        if not ff:
+            QMessageBox.warning(self, "ffmpeg missing",
+                                "ffmpeg was not found. MP3/GIF conversion and HD video merging need it.\n\n"
+                                "Run:  pip install imageio-ffmpeg   or install ffmpeg from ffmpeg.org.")
+
+    def _on_format_changed(self, text: str):
+        ext = FORMATS.get(text, "mp4")
+        self.quality_combo.clear()
+        self.quality_combo.addItems(qualities_for(ext))
+        self.quality_label.setText("Width:" if ext == "gif" else "Quality:")
+        is_gif = ext == "gif"
+        self.gif_box.setVisible(is_gif)
+        self.gif_label.setVisible(is_gif)
+        self.meta_check.setEnabled(ext not in ("gif", "wav"))
+        if ext in ("mp3", "m4a"):
+            self.quality_combo.setCurrentText("192 kbps" if ext == "mp3" else "256 kbps")
+        elif ext == "gif":
+            self.quality_combo.setCurrentText("480 px")
+
+    def _paste(self):
+        self.url_edit.setText(QGuiApplication.clipboard().text().strip())
+        self.url_edit.setFocus()
+
+    def _browse(self):
+        d = QFileDialog.getExistingDirectory(self, "Choose download folder", self.out_edit.text())
+        if d:
+            self.out_edit.setText(d)
+
+    def _open_path(self, path: str):
+        if path and os.path.exists(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _reveal(self, path: str):
+        if not os.path.exists(path):
+            return
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        elif os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        else:
+            self._open_path(os.path.dirname(path))
+
+    def _append_log(self, msg: str):
+        self.log_view.appendPlainText(msg.rstrip())
+
+    # -------------------------------------------------------------- queue --
+    def _add_job(self):
+        raw = self.url_edit.text().strip()
+        urls = [u for u in raw.split() if u]
+        if not urls:
+            QMessageBox.information(self, "No link", "Paste a YouTube or X/Twitter link first.")
+            return
+        bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
+        if bad:
+            QMessageBox.warning(self, "Invalid link", f"This doesn't look like a web link:\n{bad[0]}")
+            return
+        out_dir = self.out_edit.text().strip() or default_download_dir()
+        fmt_text = self.format_combo.currentText()
+        for url in urls:
+            job = Job(
+                url=url,
+                ext=FORMATS[fmt_text],
+                quality=self.quality_combo.currentText(),
+                out_dir=out_dir,
+                gif_fps=int(self.gif_fps.currentText().split()[0]),
+                gif_start=self.gif_start.value(),
+                gif_duration=self.gif_dur.value(),
+                cookies_browser=self.cookies_combo.currentText(),
+                embed_metadata=self.meta_check.isChecked(),
+            )
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            self.table.setItem(row, COL_TITLE, QTableWidgetItem(url))
+            self.table.setItem(row, COL_FORMAT, QTableWidgetItem(f"{fmt_text.split()[0]} · {job.quality}"))
+            self.table.setItem(row, COL_STATUS, QTableWidgetItem("Queued"))
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(0)
+            self.table.setCellWidget(row, COL_PROGRESS, bar)
+            self.queue.append((row, job))
+        self.url_edit.clear()
+        self._save_settings()
+        self._pump()
+
+    def _pump(self):
+        if self.busy or not self.queue:
+            return
+        row, job = self.queue.pop(0)
+        self.busy = True
+        self.cancel_btn.setEnabled(True)
+        self.table.item(row, COL_STATUS).setText("Starting…")
+        self._append_log(f"\n=== {job.url}  →  {job.ext.upper()} ({job.quality})")
+        self.start_job.emit(row, job)
+
+    def _cancel(self):
+        if self.worker.current:
+            self.worker.current.cancel()
+            self._append_log("Cancelling…")
+
+    def _clear_finished(self):
+        if self.busy or self.queue:
+            QMessageBox.information(self, "Busy", "Wait for the queue to finish before clearing.")
+            return
+        self.table.setRowCount(0)
+        self.results.clear()
+
+    @Slot(int, float, str)
+    def _on_progress(self, row, pct, text):
+        bar: QProgressBar = self.table.cellWidget(row, COL_PROGRESS)
+        if bar is None:
+            return
+        if pct < 0:
+            bar.setRange(0, 0)  # busy indicator
+        else:
+            bar.setRange(0, 100)
+            bar.setValue(int(pct))
+        self.table.item(row, COL_STATUS).setText(text)
+
+    @Slot(int, str)
+    def _on_title(self, row, title):
+        it = self.table.item(row, COL_TITLE)
+        if it:
+            it.setToolTip(it.text())
+            it.setText(title)
+
+    @Slot(int, bool, str)
+    def _on_finished(self, row, ok, info):
+        bar: QProgressBar = self.table.cellWidget(row, COL_PROGRESS)
+        if bar:
+            bar.setRange(0, 100)
+            bar.setValue(100 if ok else 0)
+        item = self.table.item(row, COL_STATUS)
+        if ok:
+            self.results[row] = info
+            item.setText(f"✔ Saved: {os.path.basename(info)}")
+            item.setToolTip(info)
+            self._append_log(f"Saved to {info}")
+        else:
+            item.setText(f"✖ {info.splitlines()[0][:200] if info else 'Failed'}")
+            item.setToolTip(info)
+            if info != "Cancelled":
+                self._append_log(f"Failed: {info}")
+        self.busy = False
+        self.cancel_btn.setEnabled(bool(self.queue))
+        self._pump()
+
+    def _on_row_double_clicked(self, row, _col):
+        path = self.results.get(row)
+        if path:
+            self._reveal(path)
+
+
+CURSOR_HEIGHT = 48          # logical pixels
+CURSOR_HOTSPOT = (3, 48)    # leaf tip, in cursor.png's own pixels
+
+
+def make_cursor(app, crt: bool = False) -> QCursor | None:
+    path = os.path.join(os.path.dirname(__file__), "cursor.png")
+    src = QPixmap(path)
+    if src.isNull():
+        return None
+    dpr = app.devicePixelRatio()
+    scale = CURSOR_HEIGHT * dpr / src.height()
+    mode = Qt.FastTransformation if crt else Qt.SmoothTransformation   # crt: keep hard pixels
+    pm = src.scaledToHeight(round(CURSOR_HEIGHT * dpr), mode)
+    if crt:
+        pm = QPixmap.fromImage(crt_cursor_image(pm.toImage(), max(1, round(dpr))))
+    pm.setDevicePixelRatio(dpr)
+    pad = 2 * max(1, round(dpr)) / dpr if crt else 0       # crt image has a glow margin
+    hx, hy = (round(v * scale / dpr + pad) for v in CURSOR_HOTSPOT)
+    return QCursor(pm, hx, hy)
+
+
+def crt_cursor_image(img, unit: int = 1):
+    """The leek as if shown on the blue CRT: a faint blue glow, red/blue colour fringes and
+    every other scanline dimmed."""
+    from PySide6.QtGui import QColor, QImage, QPainter
+    img = img.convertToFormat(QImage.Format_ARGB32)
+    w, h = img.width(), img.height()
+    pad = 2 * unit
+    out = QImage(w + 2 * pad, h + 2 * pad, QImage.Format_ARGB32)
+    out.fill(0)
+
+    def tinted(color):
+        t = QImage(img)
+        p = QPainter(t)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        p.fillRect(t.rect(), color)
+        p.end()
+        return t
+
+    p = QPainter(out)
+    glow = tinted(QColor(47, 140, 255, 70))
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1), (-1, 1), (1, -1)):
+        p.drawImage(pad + dx * unit, pad + dy * unit, glow)                 # bloom
+    p.drawImage(pad - unit, pad, tinted(QColor(255, 60, 90, 120)))          # red fringe, left
+    p.drawImage(pad + unit, pad, tinted(QColor(70, 140, 255, 140)))         # blue fringe, right
+    p.drawImage(pad, pad, img)
+    p.end()
+    for y in range(0, out.height()):
+        if (y // unit) % 3 == 2:                                            # scanline
+            for x in range(out.width()):
+                c = QColor.fromRgba(out.pixel(x, y))
+                if c.alpha():
+                    out.setPixel(x, y, QColor(c.red() * 6 // 10, c.green() * 6 // 10,
+                                              c.blue() * 7 // 10, c.alpha()).rgba())
+    return out
+
+
+def main():
+    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication(sys.argv)
+    app.setApplicationName("Very Rare Grabber")
+    icon_path = os.path.join(os.path.dirname(__file__), "icon.png")
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
+    if "--classic" in sys.argv:
+        w = MainWindow()
+    elif "--kitty" in sys.argv:
+        from .skin import SkinnedWindow
+        w = SkinnedWindow()
+    elif "--chrome" in sys.argv:
+        from .skin_idol import IdolWindow
+        w = IdolWindow()
+    elif "--aero" in sys.argv:
+        from .skin_aero import AeroWindow
+        w = AeroWindow()
+    elif "--y2k" in sys.argv:
+        from .skin_y2k import Y2KWindow
+        w = Y2KWindow()
+    elif "--cartoon" in sys.argv:
+        from .skin_cartoon import CartoonWindow
+        w = CartoonWindow()
+    elif "--wig" in sys.argv:
+        from .skin_wig import WigWindow
+        w = WigWindow()
+    else:
+        w = None
+    cursor = make_cursor(app, crt=w is None)    # the default design gets the CRT-style leek
+    if cursor is not None:
+        app.setOverrideCursor(cursor)  # the leek pointer everywhere in the app
+    if w is None:   # default design: start-up screen while the engine warms, then one clean reveal
+        from .skin_kit import KitWindow, launch
+        w = launch(app, KitWindow)
+    else:
+        w.show()
+    sys.exit(app.exec())

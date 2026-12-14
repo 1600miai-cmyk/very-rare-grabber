@@ -1,0 +1,1255 @@
+"""Tom's own design (default): the glossy round head from his design kit.
+
+The shell artwork, button crops and positions come straight from the kit (media_downloader/kit/,
+made by tools/make_kit_assets.py). Every control sits inside the dark display; the lower rim
+stays empty and, like the hair, drags the window.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+import threading
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
+from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPixmap, QRadialGradient,
+                           QRegion)
+from PySide6.QtWidgets import (
+    QAbstractButton, QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+    QPlainTextEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget,
+)
+
+from .core import BROWSERS, FORMATS, GIF_FPS
+from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow
+from .skin import load_fonts
+
+KIT = os.path.join(os.path.dirname(__file__), "kit")
+ART = 1254                      # the kit is drawn on a 1254 x 1254 square
+SIZE = 720                      # logical window size
+S = SIZE / ART
+
+CHARCOAL, CYAN, MINT, PINK = "#070b0e", "#05eded", "#e1ffff", "#ff64bd"
+DIM = "#6fb9b9"
+# blue phosphor CRT inside the display
+PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = "#a3c4d9", "#5f7f99", "#dbe7ee", "#6f9cbd"   # faded phosphor
+CRT_BG, CRT_CORE, GLOW = "#05090f", "#1a3047", "#5d8fb8"
+
+with open(os.path.join(KIT, "layout.json")) as _f:
+    LAYOUT: dict[str, list[int]] = json.load(_f)
+
+
+def px(v: float) -> int:
+    return round(v * S)
+
+
+# Inside the display: a tighter layout in window pixels (the display spans x 115-607, y 190-551).
+# Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
+SCREEN_LAYOUT = {
+    "title": (140, 204, 440, 22),
+    "url": (138, 234, 362, 30), "paste": (506, 234, 82, 30),
+    "format": (138, 272, 222, 30), "quality": (366, 272, 222, 30),
+    "download": (138, 310, 450, 36),
+    "saveLabel": (140, 356, 100, 28), "destination": (246, 356, 294, 28), "browse": (546, 356, 42, 28),
+    "filename": (140, 394, 446, 22),
+    "progress": (138, 420, 450, 18),
+    "size": (140, 442, 210, 22), "percent": (350, 442, 70, 22), "speed": (420, 442, 166, 22),
+    "cancel": (178, 474, 170, 30), "openFolder": (356, 474, 190, 30),
+    "update": (222, 510, 130, 22),
+    "uninstall": (360, 510, 140, 22),
+}
+PIXEL_FONT = "Departure Mono"     # a true bitmap face: 11 px grid, drawn without anti-aliasing
+FONT_PX = 22                       # 2x its grid
+
+
+def load_pixel_font() -> str:
+    from PySide6.QtGui import QFontDatabase
+    fid = QFontDatabase.addApplicationFont(os.path.join(os.path.dirname(__file__), "fonts",
+                                                        "DepartureMono-Regular.ttf"))
+    fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+    return fams[0] if fams else "Monospace"
+
+
+def pixel_font(family: str, size: int = FONT_PX):
+    from PySide6.QtGui import QFont
+    f = QFont(family)
+    f.setPixelSize(size)
+    f.setStyleStrategy(QFont.NoAntialias)
+    f.setHintingPreference(QFont.PreferNoHinting)
+    return f
+
+
+def rect(name: str) -> tuple[int, int, int, int]:
+    if name in SCREEN_LAYOUT:
+        return SCREEN_LAYOUT[name]
+    x, y, w, h = LAYOUT[name]
+    return px(x), px(y), px(w), px(h)
+
+
+def screen_path() -> QPainterPath:
+    """The dark display, in window pixels (shell.svg's screen-blanking path)."""
+    pts = QPainterPath()
+    P = lambda x, y: QPointF(x * S, y * S)  # noqa: E731
+    pts.moveTo(P(201, 400))
+    pts.quadTo(P(212, 338), P(322, 332))
+    pts.lineTo(P(927, 332))
+    pts.quadTo(P(1024, 338), P(1057, 413))
+    pts.lineTo(P(1057, 837))
+    pts.quadTo(P(1031, 930), P(941, 943))
+    pts.lineTo(P(800, 960))
+    pts.lineTo(P(448, 960))
+    pts.lineTo(P(320, 945))
+    pts.quadTo(P(212, 917), P(201, 835))
+    pts.closeSubpath()
+    return pts
+
+
+SCREEN = screen_path()
+EATING = "miku is eating, wait a little"   # status line while a download runs (Tom's wording)
+PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
+
+
+def kit_pixmap(name: str) -> QPixmap:
+    return QPixmap(os.path.join(KIT, name + ".png"))
+
+
+# --------------------------------------------------------------------------- #
+# Widgets
+# --------------------------------------------------------------------------- #
+
+class ArtButton(QAbstractButton):
+    """A button drawn with its crop from the kit; hover brightens, press darkens."""
+
+    def __init__(self, name: str, tip: str, shape: str = "pill", parent=None):
+        super().__init__(parent)
+        self.setObjectName(name)
+        self.shape = shape          # "round", "pill" or "text"
+        self._pm = phosphor(kit_pixmap(name)) if shape == "text" else kit_pixmap(name)
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+
+    def sizeHint(self):
+        return QSize(self._pm.width(), self._pm.height())
+
+    def _shape_path(self) -> QPainterPath:
+        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+        path = QPainterPath()
+        if self.shape == "round":
+            path.addEllipse(r.adjusted(2, 2, -2, -2))
+        elif self.shape == "pill":
+            path.addRoundedRect(r, r.height() / 2, r.height() / 2)
+        else:
+            path.addRect(r)
+        return path
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawPixmap(self.rect(), self._pm)
+        shape = self._shape_path()
+        if not self.isEnabled():
+            p.fillPath(shape, QColor(7, 11, 14, 150))
+        elif self.isDown():
+            p.fillPath(shape, QColor(0, 0, 0, 60))
+        elif self.underMouse():
+            if self.shape == "text":
+                p.setPen(Qt.NoPen)
+                p.fillPath(shape, QColor(255, 100, 189, 40))
+            else:
+                p.fillPath(shape, QColor(255, 255, 255, 38))
+        if self.hasFocus():
+            p.setPen(QColor(PINK))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(shape)
+        p.end()
+
+
+class PixelButton(QAbstractButton):
+    """Glossy cyan pill (the kit's button style) with a pixel-font label, or a pixel folder icon."""
+
+    def __init__(self, text: str, tip: str, icon: str = "", parent=None):
+        super().__init__(parent)
+        self.setText(text)
+        self.icon_name = icon
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, _ev):
+        from PySide6.QtGui import QLinearGradient, QPen
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        rad = r.height() / 2
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        on = self.isEnabled()
+        lift = 1.08 if (on and self.underMouse() and not self.isDown()) else 0.9 if self.isDown() else 1.0
+        for at, c in ((0, "#ffffff"), (0.42, "#b8e6df"), (0.9, "#3a9e98"), (1, "#e9fffb")):
+            col = QColor(c)
+            if not on:
+                col = QColor(col.red() // 3, col.green() // 3 + 20, col.blue() // 3 + 30)
+            elif lift != 1.0:
+                col = col.lighter(round(lift * 100))
+            g.setColorAt(at, col)
+        p.setPen(QPen(QColor("#9fd8d0" if on else "#2b5d66"), 2))
+        p.setBrush(g)
+        p.drawRoundedRect(r, rad, rad)
+        p.setPen(QPen(QColor(255, 255, 255, 150 if on else 40), 1))       # top gloss line
+        p.drawLine(QPointF(r.left() + rad, r.top() + 3), QPointF(r.right() - rad, r.top() + 3))
+        ink = QColor("#04161a" if on else "#2a4a50")
+        if self.icon_name == "folder":
+            p.setRenderHint(QPainter.Antialiasing, False)
+            u = 2                                                            # one icon pixel
+            x0, y0 = round(r.center().x()) - 8 * u // 2 * 1, round(r.center().y()) - 6 * u // 2 * 1
+            for (x, y, w, h) in ((0, 1, 3, 1), (0, 2, 8, 1), (0, 2, 1, 5), (7, 2, 1, 5), (0, 6, 8, 1)):
+                p.fillRect(x0 + x * u, y0 + y * u, w * u, h * u, ink)
+        else:
+            p.setRenderHint(QPainter.Antialiasing, False)
+            p.setFont(self.font())
+            p.setPen(ink)
+            p.drawText(self.rect().adjusted(0, 1, 0, 1), Qt.AlignCenter, self.text())
+        if self.hasFocus():
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(PINK), 2))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(r, rad, rad)
+        p.end()
+
+
+class SegmentBar(QWidget):
+    """The kit's segmented cyan progress bar. value None = indeterminate (sweeping block)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._value: float | None = 0.0
+        self._phase = 0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self.setAccessibleName("Download progress")
+
+    def value(self):
+        return self._value
+
+    def setValue(self, v: float | None):
+        self._value = v
+        if v is None:
+            self._timer.start(60)
+        else:
+            self._timer.stop()
+        self.update()
+
+    def _tick(self):
+        self._phase += 1
+        self.update()
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        bw = 2
+        r = QRectF(self.rect()).adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(1, 8, 22, 210))
+        p.drawRoundedRect(r, 6, 6)
+        inner = r.adjusted(4, 4, -4, -4)
+        seg, gap = 10, 2
+        step = seg + gap
+        n = max(1, int((inner.width() + gap) // step))
+        if self._value is None:
+            span = max(3, n // 4)
+            lit = {(self._phase + i) % (n + span) - span for i in range(span)}
+        else:
+            lit = set(range(round(n * max(0.0, min(100.0, self._value)) / 100)))
+        glow = QColor(GLOW)
+        glow.setAlpha(35)
+        for i in lit:                   # phosphor bloom around each lit segment
+            if 0 <= i < n:
+                p.setBrush(glow)
+                p.drawRect(QRectF(inner.left() + i * step - 2, inner.top() - 2, seg + 4, inner.height() + 4))
+        p.setBrush(QColor("#86aecb"))
+        for i in lit:
+            if 0 <= i < n:
+                p.drawRect(QRectF(inner.left() + i * step, inner.top(), seg, inner.height()))
+        p.setPen(QColor(PHOS_LINE))
+        pen = p.pen()
+        pen.setWidthF(bw)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 6, 6)
+        p.end()
+
+
+def phosphor(pm: QPixmap, color: str = PHOS) -> QPixmap:
+    """Recolour a light-on-transparent crop in phosphor blue."""
+    out = QPixmap(pm.size())
+    out.fill(Qt.transparent)
+    p = QPainter(out)
+    p.drawPixmap(0, 0, pm)
+    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    p.fillRect(out.rect(), QColor(color))
+    p.end()
+    return out
+
+
+def soft(pm: QPixmap, k: int = 6) -> QPixmap:
+    """Cheap blur (shrink, then grow smoothly) for phosphor bloom."""
+    small = pm.scaled(max(1, pm.width() // k), max(1, pm.height() // k),
+                      Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return small.scaled(pm.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
+def blue_tint(img: QImage) -> QImage:
+    """A thumbnail as a monochrome blue phosphor picture."""
+    g = img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_RGB32)
+    p = QPainter(g)
+    p.setCompositionMode(QPainter.CompositionMode_Multiply)
+    p.fillRect(g.rect(), QColor("#6fc0ff"))
+    p.end()
+    return g
+
+
+class CRTOverlay(QWidget):
+    """Glass over the display: scanlines, an RGB aperture mask, vignette and a curved reflection.
+    Sits above the controls but lets every click through."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        box = SCREEN.boundingRect().toAlignedRect()
+        self.setGeometry(box)
+        self._path = SCREEN.translated(-box.x(), -box.y())
+        self._cache: QPixmap | None = None
+
+    def _render(self, dpr: float) -> QPixmap:
+        pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
+        pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setClipPath(self._path)
+        w, h = self.width(), self.height()
+        # aperture mask: faint red/green/blue phosphor columns
+        for x in range(0, w, 3):
+            for i, c in enumerate(((255, 40, 60, 12), (40, 255, 120, 9), (60, 120, 255, 16))):
+                p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
+        # scanlines
+        for y in range(0, h, 3):
+            p.fillRect(QRectF(0, y + 2, w, 1), QColor(0, 3, 12, 105))
+        # faded phosphor haze: washes out every colour on the glass a little
+        p.fillRect(QRectF(0, 0, w, h), QColor(150, 175, 195, 38))
+        # vignette: tube corners fall off into black
+        g = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.62)
+        g.setColorAt(0.0, QColor(0, 0, 0, 0))
+        g.setColorAt(0.6, QColor(0, 2, 10, 25))
+        g.setColorAt(1.0, QColor(0, 2, 10, 185))
+        p.fillRect(QRectF(0, 0, w, h), g)
+        # curved glass reflection, upper left
+        refl = QPainterPath()
+        refl.addEllipse(QRectF(-w * 0.15, -h * 0.55, w * 0.9, h * 0.85))
+        rg = QRadialGradient(QPointF(w * 0.25, h * 0.05), w * 0.55)
+        rg.setColorAt(0, QColor(200, 230, 255, 24))
+        rg.setColorAt(1, QColor(200, 230, 255, 0))
+        p.fillPath(refl, rg)
+        # inner tube edge glow
+        p.setClipping(False)
+        edge = QColor(GLOW)
+        edge.setAlpha(80)
+        pen = p.pen()
+        pen.setColor(edge)
+        pen.setWidthF(2.0)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(self._path)
+        p.end()
+        return pm
+
+    def paintEvent(self, _ev):
+        dpr = self.devicePixelRatioF()
+        if self._cache is None or self._cache.devicePixelRatio() != dpr:
+            self._cache = self._render(dpr)
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()
+
+
+class KitCanvas(QWidget):
+    """Paints the shell; empty areas (hair, rim, chin) drag the window."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(SIZE, SIZE)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        self._src = kit_pixmap("shell")
+        self._cache: QPixmap | None = None
+        self.video: QImage | None = None        # current preview frame or thumbnail
+        self.title_font = None          # set by the window once the pixel font is loaded
+
+    def set_video(self, img: QImage | None):
+        self.video = blue_tint(img) if img is not None and not img.isNull() else None
+        self.update(SCREEN.boundingRect().toAlignedRect())
+
+    def shape_mask(self) -> QRegion:
+        img = self._src.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).toImage()
+        return QRegion(QBitmap.fromImage(img.createAlphaMask(Qt.ThresholdAlphaDither)))
+
+    def _render_static(self, dpr: float) -> QPixmap:
+        """Shell + lit tube + title, painted once (every repaint after that is one blit)."""
+        side = round(SIZE * dpr)
+        pm = self._src.scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        pm.setDevicePixelRatio(dpr)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = SCREEN.boundingRect()
+        p.save()
+        p.setClipPath(SCREEN)
+        tube = QRadialGradient(box.center(), box.width() * 0.62)       # lit tube, darker corners
+        tube.setColorAt(0, QColor(CRT_CORE))
+        tube.setColorAt(1, QColor(CRT_BG))
+        p.fillRect(box, tube)
+        p.restore()
+        p.end()
+        return pm
+
+    def _paint_title(self, p: QPainter):
+        if self.title_font is None:
+            return
+        from PySide6.QtGui import QFont
+        f = QFont(self.title_font)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, 6)
+        p.setFont(f)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        r = QRectF(*rect("title"))
+        glow = QColor(GLOW)
+        glow.setAlpha(90)
+        p.setPen(glow)
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            p.drawText(r.translated(dx, dy), Qt.AlignCenter, "VERY RARE GRABBER")
+        p.setPen(QColor(PHOS_HI))
+        p.drawText(r, Qt.AlignCenter, "VERY RARE GRABBER")
+
+    def paintEvent(self, ev):
+        dpr = self.devicePixelRatioF()
+        if self._cache is None or self._cache.devicePixelRatio() != dpr:
+            self._cache = self._render_static(dpr)
+        p = QPainter(self)
+        r = ev.rect()
+        p.drawPixmap(QRectF(r), self._cache, QRectF(r.x() * dpr, r.y() * dpr, r.width() * dpr, r.height() * dpr))
+        if self.video is not None:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            box = SCREEN.boundingRect()
+            p.save()
+            p.setClipPath(SCREEN)
+            iw, ih = self.video.width(), self.video.height()
+            k = max(box.width() / iw, box.height() / ih)                # cover the display
+            tgt = QRectF(0, 0, iw * k, ih * k)
+            tgt.moveCenter(box.center())
+            p.setOpacity(1 - PREVIEW_DIM)
+            p.drawImage(tgt, self.video)
+            p.restore()
+        self._paint_title(p)
+        p.end()
+
+    def mousePressEvent(self, ev):
+        if ev.button() == Qt.LeftButton:
+            wh = self.window().windowHandle()
+            if wh is not None:
+                wh.startSystemMove()
+
+
+# --------------------------------------------------------------------------- #
+# Window
+# --------------------------------------------------------------------------- #
+
+def kit_css(mono: str) -> str:
+    fs = f"{FONT_PX}px"
+    return f"""
+    * {{ font-family: "{mono}"; color: {PHOS}; font-size: {fs}; }}
+    QToolTip {{ background: {CHARCOAL}; color: {MINT}; border: 1px solid {CYAN}; font-size: 16px; }}
+    QLineEdit {{
+        background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
+        padding: 0 8px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
+    }}
+    QLineEdit:focus {{ border-color: {PHOS_HI}; }}
+    QLineEdit[error="true"] {{ border-color: {PINK}; }}
+    QComboBox {{
+        color: #04161a; font-size: {fs}; padding-left: 14px;
+        border: 2px solid #9fd8d0; border-radius: 14px;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
+                                    stop:0.9 #3a9e98, stop:1 white);
+    }}
+    QComboBox:hover {{
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #cdeee8,
+                                    stop:0.9 #4bb2aa, stop:1 white);
+    }}
+    QComboBox:focus {{ border-color: {PINK}; }}
+    QComboBox::drop-down {{ border: 0; width: 30px; }}
+    QComboBox::down-arrow {{ image: url("{os.path.join(KIT, 'arrow.png').replace(os.sep, '/')}");
+                             width: 12px; height: 8px; }}
+    QComboBox QAbstractItemView {{
+        background: {CRT_BG}; color: {PHOS}; border: 2px solid {PHOS_LINE}; font-size: {fs};
+        selection-background-color: {PHOS_LINE}; selection-color: black; outline: 0;
+    }}
+    QLabel#percent {{ color: {PHOS_HI}; }}
+    QLabel#saveLabel {{ color: {PHOS_DIM}; }}
+    QPushButton#uninstall {{ background: transparent; border: 0; color: {PHOS_DIM};
+                             text-decoration: underline; }}
+    QPushButton#uninstall:hover {{ color: {PHOS_HI}; }}
+    QLabel[state="idle"] {{ color: {PHOS_DIM}; }}
+    QLabel[state="error"] {{ color: {PINK}; }}
+    QLabel[state="done"] {{ color: {PHOS_HI}; }}
+    QDialog {{ background: {CRT_BG}; border: 3px solid {PHOS_LINE}; border-radius: 14px; }}
+    QDialog QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
+    QListWidget {{ background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 8px;
+                   padding: 4px; }}
+    QListWidget::item:selected {{ background: {PHOS_LINE}; color: black; }}
+    QDialog QPushButton {{
+        color: #04161a; padding: 2px 14px; min-height: 24px;
+        border: 2px solid #9fd8d0; border-radius: 14px;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
+                                    stop:0.9 #3a9e98, stop:1 white);
+    }}
+    QDialog QPushButton:disabled {{ color: #2d5d5a; }}
+    """
+
+
+class KitWindow(MainWindow):
+    """Tom's design. Same engine and queue as every other skin."""
+
+    def _build_ui(self):
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        load_fonts()
+        mono = load_pixel_font()
+        self.setStyleSheet(kit_css(mono))
+        self._pixel = pixel_font(mono)
+
+        canvas = KitCanvas(self)
+        canvas.title_font = self._pixel
+        self.canvas = canvas
+
+        def place(widget, name):
+            widget.setParent(canvas)
+            widget.setGeometry(*rect(name))
+            return widget
+
+        def pix(name, text, tip, slot, icon=""):
+            b = place(PixelButton(text, tip, icon), name)
+            b.setObjectName(name)
+            b.clicked.connect(slot)
+            return b
+
+        def art(name, tip, slot, shape="pill"):
+            b = place(ArtButton(name, tip, shape), name)
+            b.clicked.connect(slot)
+            return b
+
+        # ---- shell buttons
+        self.min_btn = art("minimize", "Minimize", self.showMinimized, "round")
+        self.close_btn = art("close", "Close", self.close, "round")
+        self.queue_btn = art("queue", "Queue", self._show_queue, "round")
+        self.stats_btn = art("stats", "Stats", self._show_stats, "round")
+
+        # ---- link + format
+        self.url_edit = place(QLineEdit(), "url")
+        self.url_edit.setPlaceholderText("Paste a YouTube or X link")
+        self.url_edit.setAccessibleName("Link")
+        self.url_edit.returnPressed.connect(self._add_job)
+        self.url_edit.textEdited.connect(self._clear_url_error)
+        self.paste_btn = pix("paste", "Paste", "Paste the link from the clipboard", self._paste)
+
+        self.format_combo = place(QComboBox(), "format")
+        self.format_combo.addItems(list(FORMATS.keys()))
+        self.format_combo.setAccessibleName("Format")
+        self.quality_combo = place(QComboBox(), "quality")
+        self.quality_combo.setAccessibleName("Quality")
+        self.download_btn = pix("download", "↓ DOWNLOAD", "Download", self._add_job)
+
+        # ---- destination
+        self.save_label = place(QLabel("Save to"), "saveLabel")
+        self.save_label.setObjectName("saveLabel")
+        self.out_edit = place(QLineEdit(), "destination")
+        self.out_edit.setAccessibleName("Save to")
+        self.browse_btn = pix("browse", "", "Choose folder", self._browse, icon="folder")
+
+        # ---- status
+        self.name_label = place(QLabel(), "filename")
+        self.name_label.setObjectName("filename")
+        self.percent_label = place(QLabel(), "percent")
+        self.percent_label.setObjectName("percent")
+        self.percent_label.setAlignment(Qt.AlignCenter)
+        self.bar = place(SegmentBar(), "progress")
+        self.size_label = place(QLabel(), "size")
+        self.size_label.setObjectName("size")
+        self.size_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.speed_label = place(QLabel(), "speed")
+        self.speed_label.setObjectName("speed")
+        self.speed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
+        # ---- actions
+        self.cancel_btn = pix("cancel", "Cancel", "Cancel the download", self._cancel)
+        self.cancel_btn.setEnabled(False)
+        self.open_btn = pix("openFolder", "Open folder", "Open the download folder", self._open_folder)
+        self.update_btn = place(QPushButton("Update"), "update")
+        self.update_btn.setObjectName("uninstall")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.setToolTip("Get the newest version from GitHub")
+        self.update_btn.clicked.connect(self._check_update)
+        self.uninstall_btn = place(QPushButton("Uninstall"), "uninstall")
+        self.uninstall_btn.setObjectName("uninstall")
+        self.uninstall_btn.setCursor(Qt.PointingHandCursor)
+        self.uninstall_btn.setToolTip("Delete this app from your computer (downloads are kept)")
+        self.uninstall_btn.clicked.connect(self._uninstall)
+
+        # ---- engine options with no place in the design: defaults, kept hidden
+        hidden = QWidget(canvas)
+        hidden.hide()
+        self.quality_label = QLabel(hidden)
+        self.gif_fps = QComboBox(hidden)
+        self.gif_fps.addItems(GIF_FPS)
+        self.gif_fps.setCurrentText("15 fps")
+        self.gif_start = QDoubleSpinBox(hidden)
+        self.gif_start.setRange(0, 36000)
+        self.gif_dur = QDoubleSpinBox(hidden)
+        self.gif_dur.setRange(0, 600)
+        self.gif_dur.setValue(10)
+        self.gif_dur.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.gif_box = QWidget(hidden)
+        self.gif_label = QLabel(hidden)
+        self.cookies_combo = QComboBox(hidden)
+        self.cookies_combo.addItems(BROWSERS)
+        self.meta_check = QCheckBox(hidden)
+        self.meta_check.setChecked(True)
+        self.clear_btn = QPushButton(hidden)
+        self.clear_btn.clicked.connect(self._clear_finished)
+        self.table = QTableWidget(0, 4, hidden)     # the queue model behind the queue popup
+        self.log_view = QPlainTextEdit(hidden)
+        self.log_view.setMaximumBlockCount(2000)
+        self.footer = QLabel(hidden)
+
+        # ---- live preview of the link, playing in the display behind the controls
+        from .preview import Previewer
+        box = SCREEN.boundingRect()
+        self._frame_lock = threading.Lock()
+        self._next_frame: tuple | None = None
+        self.previewer = Previewer(round(box.width()), round(box.height()),
+                                   on_frame=self._post_frame, on_thumb=self._post_thumb)
+        self._frame_timer = QTimer(self)
+        self._frame_timer.timeout.connect(self._show_frame)    # runs only while a thumbnail is due
+
+        for w in canvas.findChildren(QWidget):          # crisp bitmap glyphs everywhere in the display
+            if w.parent() is canvas and not isinstance(w, ArtButton):
+                f = w.font()
+                f.setStyleStrategy(self._pixel.styleStrategy())
+                w.setFont(f)
+        self.crt = CRTOverlay(canvas)
+        self.crt.raise_()
+
+        self.setCentralWidget(canvas)
+        self.setFixedSize(SIZE, SIZE)
+        self.setMask(canvas.shape_mask())
+        self.setTabOrder(self.url_edit, self.paste_btn)
+        self._title = ""
+        self._running_url = None
+        self._previewing = False
+        self._failed = 0
+        self._set_status("Ready", state="idle")
+
+        self.format_combo.currentTextChanged.connect(self._on_format_changed)
+        self._on_format_changed(self.format_combo.currentText())
+
+    # ---- event pump: idle when nothing runs; progress collapsed to the latest -------
+    def _drain_events(self):
+        import queue as _q
+        batch = []
+        for _ in range(500):
+            try:
+                batch.append(self.worker.events.get_nowait())
+            except _q.Empty:
+                break
+        last_progress = {}
+        for i, (name, args) in enumerate(batch):
+            if name == "progress":
+                last_progress[args[0]] = i
+        for i, (name, args) in enumerate(batch):
+            if name == "progress" and last_progress.get(args[0]) != i:
+                continue                      # an older progress tick: skip, a newer one follows
+            self._handlers[name](*args)
+        if not self.busy and not self.queue and self.worker.events.empty():
+            self._pump_timer.stop()
+
+    # ---- link preview -----------------------------------------------------
+    def _start_preview(self, url: str):
+        """Show the thumbnail of the link being downloaded in the display (black again when it ends)."""
+        with self._frame_lock:
+            self._next_frame = ("clear",)
+        self._previewing = True
+        self._frame_timer.start(100)
+        self.previewer.start(url)
+
+    def _stop_preview(self):
+        self.previewer.stop()
+        self._previewing = False
+        with self._frame_lock:
+            self._next_frame = ("clear",)
+        self._frame_timer.start(100)
+
+    def _post_frame(self, w: int, h: int, data: bytes):       # preview thread
+        with self._frame_lock:
+            self._next_frame = ("rgb", w, h, data)
+
+    def _post_thumb(self, data: bytes):                         # preview thread
+        with self._frame_lock:
+            if self._next_frame is None or self._next_frame[0] == "clear":
+                self._next_frame = ("thumb", data)
+
+    def _show_frame(self):
+        with self._frame_lock:
+            item, self._next_frame = self._next_frame, None
+        if item is None:
+            return
+        if item[0] == "clear":
+            self.canvas.set_video(None)
+            if not self._previewing:
+                self._frame_timer.stop()
+            return
+        self._frame_timer.stop()            # one still per download
+        if item[0] == "thumb":
+            img = QImage.fromData(item[1])
+            if not img.isNull():
+                self.canvas.set_video(img)
+        else:
+            _k, w, h, data = item
+            self.canvas.set_video(QImage(data, w, h, w * 3, QImage.Format_RGB888).copy())
+
+    # ---- status area ------------------------------------------------------
+    def _set_status(self, name: str, percent: str = "", size: str = "", speed: str = "",
+                    state: str = "", tip: str | None = None):
+        more = len(self.queue)
+        if more and state not in ("idle",):
+            size = size or f"+{more} waiting"
+        lab = self.name_label
+        lab.setProperty("state", state)
+        lab.setText(lab.fontMetrics().elidedText(name, Qt.ElideMiddle, lab.width() - 4))
+        lab.setToolTip(tip if tip is not None else name)
+        lab.style().unpolish(lab)
+        lab.style().polish(lab)
+        self.percent_label.setText(percent)
+        self.size_label.setText(size)
+        self.speed_label.setText(speed)
+
+    def _url_error(self, msg: str):
+        self.url_edit.setProperty("error", True)
+        self.url_edit.style().unpolish(self.url_edit)
+        self.url_edit.style().polish(self.url_edit)
+        self._set_status(msg, state="error")
+        self.url_edit.setFocus()
+
+    @Slot()
+    def _clear_url_error(self, *_):
+        if self.url_edit.property("error"):
+            self.url_edit.setProperty("error", False)
+            self.url_edit.style().unpolish(self.url_edit)
+            self.url_edit.style().polish(self.url_edit)
+            if not self.busy:
+                self._set_status("Ready", state="idle")
+
+    # ---- overrides --------------------------------------------------------
+    def _on_format_changed(self, text: str):
+        super()._on_format_changed(text)
+        self.gif_box.hide()
+        self.gif_label.hide()
+
+    def _add_job(self):
+        urls = self.url_edit.text().split()
+        if not urls:
+            return self._url_error("Paste a link first")
+        bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
+        if bad:
+            return self._url_error("Not a web link (http/https)")
+        active = {job.url for _row, job in self.queue}
+        if self.busy and self._running_url:
+            active.add(self._running_url)
+        if any(u in active for u in urls):
+            return self._url_error("Already downloading that")
+        self._clear_url_error()
+        super()._add_job()
+
+    def _pump(self):
+        was_busy = self.busy
+        nxt = self.queue[0][1].url if self.queue and not self.busy else None
+        super()._pump()
+        if self.busy and not self._pump_timer.isActive():
+            self._pump_timer.start(50)
+        if self.busy and not was_busy:
+            self._running_url = nxt
+            self._start_preview(nxt)
+            self._title = ""
+            self.bar.setValue(None)
+            self._set_status(EATING, state="")
+
+    @Slot(int, float, str)
+    def _on_progress(self, row, pct, text):
+        super()._on_progress(row, pct, text)
+        parts = [t.strip() for t in text.split("·")]
+        size = next((t for t in parts if " / " in t), "")
+        speed = next((t for t in parts if t.endswith("/s")), "")
+        if not size and not speed:      # Fetching info… / Converting… / Making GIF…
+            size = text
+        self.bar.setValue(None if pct < 0 else pct)
+        self._set_status(EATING, "" if pct < 0 else f"{int(pct)}%",
+                         size, speed, tip=f"{self._title}\n{text}".strip())
+
+    @Slot(int, str)
+    def _on_title(self, row, title):
+        super()._on_title(row, title)
+        self._title = title
+
+    @Slot(int, bool, str)
+    def _on_finished(self, row, ok, info):
+        if ok:
+            self.bar.setValue(100)
+            try:
+                nbytes = os.path.getsize(info)
+            except OSError:
+                nbytes = 0
+            self._bump_stats(nbytes)
+            self._set_status(f"Saved: {os.path.basename(info)}", "100%",
+                             f"{nbytes / 1e6:.1f} MB" if nbytes else "", "", state="done", tip=info)
+        elif info == "Cancelled":
+            self.bar.setValue(0)
+            self._set_status("Cancelled", state="idle")
+        else:
+            self._failed += 1
+            self.bar.setValue(0)
+            self._set_status(info.splitlines()[0] if info else "Download failed", state="error", tip=info)
+        self._title = ""
+        self._running_url = None
+        self._stop_preview()            # back to a black display (the next job restarts it)
+        super()._on_finished(row, ok, info)
+
+    def _cancel(self):
+        super()._cancel()
+        if self.worker.current:
+            self._set_status("Cancelling…", state="idle")
+
+    def _open_folder(self):
+        last = self.results.get(max(self.results)) if self.results else None
+        if last and os.path.exists(last):
+            self._reveal(last)
+        else:
+            path = self.out_edit.text().strip()
+            if path and not os.path.isdir(path):
+                self._set_status("Folder doesn't exist", state="error")
+                return
+            self._open_path(path)
+
+    def closeEvent(self, ev):
+        if getattr(self, "_goodbye", None) is not None:      # animation already running
+            ev.ignore()
+            return
+        if not getattr(self, "_goodbye_done", False):
+            if (self.busy and not getattr(self, "_uninstalling", False)
+                    and not getattr(self, "_skip_close_confirm", False)):
+                ans = QMessageBox.question(self, "Very Rare Grabber",
+                                           "A download is still running. Stop it and close?",
+                                           QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+                if ans != QMessageBox.Yes:
+                    ev.ignore()
+                    return
+            from PySide6.QtGui import QGuiApplication
+            if (self.isVisible() and not getattr(self, "_skip_close_confirm", False)
+                    and QGuiApplication.platformName() != "offscreen"):
+                ev.ignore()
+                self._goodbye = Goodbye(self, self._finish_close)  # shrink, bounce, gone
+                return
+        self.previewer.stop()
+        self._frame_timer.stop()
+        super().closeEvent(ev)
+
+    def _finish_close(self):
+        self._goodbye = None
+        self._goodbye_done = True
+        self.close()
+
+    # ---- update -----------------------------------------------------------
+    def _run_bg(self, fn, done):
+        """Run fn() on a thread; call done(result, error) back on the GUI thread."""
+        import queue as _q
+        import threading
+        box: _q.Queue = _q.Queue()
+
+        def work():
+            try:
+                box.put((fn(), None))
+            except Exception as e:  # noqa: BLE001
+                box.put((None, e))
+
+        def poll():
+            try:
+                res, err = box.get_nowait()
+            except _q.Empty:
+                return
+            timer.stop()
+            timer.deleteLater()
+            done(res, err)
+
+        timer = QTimer(self)
+        timer.timeout.connect(poll)
+        timer.start(80)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _check_update(self):
+        from . import updater
+        if self.busy or self.queue:
+            return self._set_status("Finish the downloads first", state="error")
+        self.update_btn.setEnabled(False)
+        self._set_status("Checking for updates", state="idle")
+        self._run_bg(updater.check, self._on_update_checked)
+
+    def _on_update_checked(self, info, err):
+        from . import __version__
+        self.update_btn.setEnabled(True)
+        if err:
+            return self._set_status(str(err), state="error")
+        if not info:
+            return self._set_status(f"Up to date (v{__version__})", state="idle")
+        d, lay = self._popup("Update")
+        msg = QLabel(f"v{info['version']} is out\n(you have v{__version__})")
+        msg.setAlignment(Qt.AlignCenter)
+        lay.addWidget(msg)
+        row = QHBoxLayout()
+        later = QPushButton("Later")
+        later.clicked.connect(d.reject)
+        go = QPushButton("Update")
+        go.clicked.connect(d.accept)
+        row.addWidget(later)
+        row.addStretch(1)
+        row.addWidget(go)
+        lay.addLayout(row)
+        d.resize(300, 10)
+        d.move(self.geometry().center() - d.rect().center())
+        if d.exec() == QDialog.Accepted:
+            self._download_update(info)
+
+    def _download_update(self, info):
+        from . import updater
+        self.update_btn.setEnabled(False)
+        self.download_btn.setEnabled(False)
+        self._set_status(f"Getting v{info['version']}", state="")
+        self.bar.setValue(0)
+        prog = {"done": 0, "total": 0}
+
+        def tick():
+            if prog["total"]:
+                pct = 100 * prog["done"] / prog["total"]
+                self.bar.setValue(pct)
+                self.percent_label.setText(f"{pct:.0f}%")
+            self.size_label.setText(f"{prog['done'] / 1e6:.1f} MB")
+
+        ticker = QTimer(self)
+        ticker.timeout.connect(tick)
+        ticker.start(150)
+
+        def fetch():
+            return updater.download(info, lambda d, t: prog.update(done=d, total=t))
+
+        def fetched(new_root, err):
+            ticker.stop()
+            ticker.deleteLater()
+            if err:
+                self.update_btn.setEnabled(True)
+                self.download_btn.setEnabled(True)
+                self.bar.setValue(0)
+                return self._set_status(str(err), state="error")
+            try:
+                updater.apply(new_root)
+            except Exception as e:  # noqa: BLE001
+                self.update_btn.setEnabled(True)
+                self.download_btn.setEnabled(True)
+                return self._set_status(str(e).splitlines()[0], state="error")
+            self._set_status("Updated! Restarting", state="idle")
+            QTimer.singleShot(400, self.close)
+
+        self._run_bg(fetch, fetched)
+
+    # ---- stats ------------------------------------------------------------
+    def _bump_stats(self, nbytes: int):
+        s = self.settings
+        s.setValue("stats/count", int(s.value("stats/count", 0)) + 1)
+        s.setValue("stats/bytes", int(s.value("stats/bytes", 0)) + nbytes)
+
+    def _popup(self, title: str) -> tuple[QDialog, QVBoxLayout]:
+        d = QDialog(self, Qt.Dialog | Qt.FramelessWindowHint)
+        d.setAttribute(Qt.WA_DeleteOnClose)
+        d.setFont(self._pixel)
+        d.setWindowTitle(title)
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(12, 8, 12, 10)
+        lay.setSpacing(6)
+        head = QLabel(title.upper())
+        head.setObjectName("head")
+        head.setAlignment(Qt.AlignCenter)
+        lay.addWidget(head)
+        return d, lay
+
+    def _show_queue(self):
+        d, lay = self._popup("Queue")
+        lst = QListWidget()
+        lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        lst.setTextElideMode(Qt.ElideMiddle)
+        lst.setSpacing(2)
+        for r in range(self.table.rowCount()):
+            t, f, st = (self.table.item(r, c) for c in (COL_TITLE, COL_FORMAT, COL_STATUS))
+            it = QListWidgetItem(f"{t.text()}\n   {f.text()}  ·  {st.text()}")
+            it.setToolTip(t.toolTip() or t.text())
+            it.setData(Qt.UserRole, r)
+            lst.addItem(it)
+        if not lst.count():
+            lst.addItem("Nothing yet")
+        lst.itemDoubleClicked.connect(lambda it: self._on_row_double_clicked(it.data(Qt.UserRole) or 0, 0))
+        lst.setToolTip("Double-click a finished download to show the file")
+        lay.addWidget(lst)
+        row = QHBoxLayout()
+        clear = QPushButton("Clear")
+        clear.setEnabled(not (self.busy or self.queue) and self.table.rowCount() > 0)
+        clear.clicked.connect(lambda: (self._clear_finished(), d.accept()))
+        close = QPushButton("Close")
+        close.clicked.connect(d.accept)
+        row.addWidget(clear)
+        row.addStretch(1)
+        row.addWidget(close)
+        lay.addLayout(row)
+        d.resize(380, 210)
+        d.move(self.geometry().center() - d.rect().center())
+        d.exec()
+
+    def _show_stats(self):
+        d, lay = self._popup("Stats")
+        s = self.settings
+        ok_now = len(self.results)
+        lines = [
+            ("Saved", str(ok_now)),
+            ("Failed", str(self._failed)),
+            ("Waiting", str(len(self.queue))),
+            ("All time", str(int(s.value('stats/count', 0)))),
+            ("Data", f"{int(s.value('stats/bytes', 0)) / 1e6:.1f} MB"),
+        ]
+        for k, v in lines:
+            r = QHBoxLayout()
+            r.setSpacing(12)
+            a, b = QLabel(k), QLabel(v)
+            a.setStyleSheet(f"color: {PHOS_DIM};")
+            r.addWidget(a)
+            r.addStretch(1)
+            r.addWidget(b)
+            lay.addLayout(r)
+        close = QPushButton("Close")
+        close.clicked.connect(d.accept)
+        lay.addWidget(close, alignment=Qt.AlignRight)
+        d.resize(300, 10)
+        d.move(self.geometry().center() - d.rect().center())
+        d.exec()
+
+
+# --------------------------------------------------------------------------- #
+# Start-up: nothing shows until everything is ready, then the CRT switches on
+# --------------------------------------------------------------------------- #
+
+class CRTPowerOn(QWidget):
+    """Covers the display and plays an old-TV switch-on: a bright dot stretches into a
+    line, the line opens into the full picture, and a flash fades out."""
+
+    DURATION = 0.55   # seconds
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        box = SCREEN.boundingRect().toAlignedRect()
+        self.setGeometry(box)
+        self._path = SCREEN.translated(-box.x(), -box.y())
+        self._t = -1.0              # < 0: switched off (all dark)
+        self._clock = None
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._step)
+
+    def start(self):
+        import time
+        self._clock = time.monotonic()
+        self._timer.start(16)
+        self.show()
+        self.raise_()
+
+    def _step(self):
+        import time
+        self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
+        self.update()
+        if self._t >= 1.0:
+            self._timer.stop()
+            self.hide()
+            self.deleteLater()
+
+    def paintEvent(self, _ev):
+        w, h = self.width(), self.height()
+        t = self._t
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setClipPath(self._path)
+        if t < 0:
+            p.fillRect(QRectF(0, 0, w, h), QColor(CRT_BG))
+            p.end()
+            return
+        # open area: 0-0.25 dot -> line across, 0.25-0.7 line -> full height
+        if t < 0.25:
+            ow, oh = w * (0.04 + 0.96 * (t / 0.25) ** 0.6), 3.0
+        else:
+            k = min(1.0, (t - 0.25) / 0.45)
+            ow, oh = w, max(3.0, h * (1 - (1 - k) ** 3))
+        hole = QPainterPath()
+        hole.addRect(QRectF((w - ow) / 2, (h - oh) / 2, ow, oh))
+        cover = QPainterPath()
+        cover.addRect(QRectF(0, 0, w, h))
+        p.fillPath(cover.subtracted(hole), QColor(CRT_BG))           # still-dark glass
+        flash = max(0.0, 1 - t / 0.7) ** 2                            # phosphor flash fading out
+        c = QColor("#bfe4ff")
+        c.setAlpha(round(210 * flash))
+        p.fillPath(hole, c)
+        p.end()
+
+
+class Goodbye(QWidget):
+    """Closing animation: the head puffs up a little, then shrinks into its centre with a
+    springy bounce and vanishes. Plays on a snapshot so the real window can close at once."""
+
+    DURATION = 0.62   # seconds
+
+    def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._shot = shot if shot is not None else win.grab()
+        self._done = done
+        self._win = win
+        pad = 30                                   # room for the puff-up (6% of 720 / 2 + margin)
+        self.setGeometry(win.geometry().adjusted(-pad, -pad, pad, pad))
+        self._pad = pad
+        self._t = 0.0
+        import time
+        self._clock = time.monotonic()
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._step)
+        self.show()
+        win.hide()
+        self._timer.start(16)
+
+    # (time, scale) keys: puff up, squash, bounce back, then shrink away
+    KEYS = ((0.0, 1.0), (0.16, 1.06), (0.3, 0.95), (0.42, 1.02), (1.0, 0.0))
+
+    @classmethod
+    def scale_at(cls, t: float) -> tuple[float, float]:
+        """(scale, opacity) at time t in 0..1."""
+        import math
+        for (t0, s0), (t1, s1) in zip(cls.KEYS, cls.KEYS[1:]):
+            if t <= t1:
+                u = (t - t0) / (t1 - t0)
+                if s1 == 0.0:
+                    e = u ** 2.4                              # accelerate into the vanish
+                elif s0 == 0.0:
+                    e = 1 - (1 - u) ** 2.4                    # burst out of nothing
+                else:
+                    e = 0.5 - 0.5 * math.cos(math.pi * u)     # soft, springy in-between
+                return max(0.0, s0 + (s1 - s0) * e), cls.fade_at(t)
+        return cls.KEYS[-1][1], cls.fade_at(1.0)
+
+    @staticmethod
+    def fade_at(t: float) -> float:
+        return 1.0 if t < 0.6 else max(0.0, 1 - (t - 0.6) / 0.4)
+    def _step(self):
+        import time
+        self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
+        self.update()
+        if self._t >= 1.0:
+            self._timer.stop()
+            self._done()            # real window shows (or closes) first: no blank frame
+            self.hide()
+            self.deleteLater()
+
+    def paintEvent(self, _ev):
+        k, alpha = self.scale_at(self._t)
+        if k <= 0.01 or alpha <= 0:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setOpacity(alpha)
+        dpr = self._shot.devicePixelRatio()
+        tgt = QRectF(0, 0, self._shot.width() / dpr * k, self._shot.height() / dpr * k)
+        tgt.moveCenter(QRectF(self.rect()).center())
+        p.drawPixmap(tgt, self._shot, QRectF(self._shot.rect()))
+        p.end()
+
+
+class Hello(Goodbye):
+    """Opening animation, the close one in reverse: the head pops out of its centre,
+    overshoots a little, squashes and settles, then the real window takes its place."""
+
+    DURATION = 0.55
+    KEYS = ((0.0, 0.0), (0.5, 1.06), (0.72, 0.97), (0.88, 1.01), (1.0, 1.0))
+
+    @staticmethod
+    def fade_at(t: float) -> float:
+        return min(1.0, t / 0.3)
+
+
+def launch(app, make_window):
+    """Load everything with nothing on screen, then show the finished window in one go
+    and switch its display on. Returns the window."""
+    from PySide6.QtCore import QEventLoop
+
+    from .core import preload
+
+    ready = threading.Event()
+
+    def warm():
+        try:
+            preload()               # yt-dlp + extractors, ffmpeg and Deno lookups
+        finally:
+            ready.set()
+
+    threading.Thread(target=warm, daemon=True).start()
+    win = make_window()             # built (hidden) while the engine warms up
+    win.ensurePolished()
+    win.grab()                      # lays out and paints every widget once, off screen
+    loop = QEventLoop()
+    poll = QTimer()
+    poll.timeout.connect(lambda: ready.is_set() and loop.quit())
+    poll.start(15)
+    if not ready.is_set():
+        loop.exec()
+    poll.stop()
+    scr = app.primaryScreen().availableGeometry()
+    win.move(scr.center() - win.rect().center())
+    power = CRTPowerOn(win.canvas)  # display starts switched off
+    power.show()
+    power.raise_()
+    shot = win.grab()               # the finished window, screen dark
+
+    def arrived():
+        win.show()                  # the real window takes the snapshot's place...
+        power.start()               # ...and its screen switches on
+
+    from PySide6.QtGui import QGuiApplication
+    if QGuiApplication.platformName() == "offscreen":
+        arrived()
+    else:
+        win._hello = Hello(win, arrived, shot)   # pops in with a little bounce
+    return win

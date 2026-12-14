@@ -1,0 +1,236 @@
+"""Drive the skinned window end to end: paste link, pick MP3, click Download, wait for the file."""
+import os
+import time
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+
+@pytest.mark.parametrize("skin,fmt", [("kit", "MP4 (video)"), ("kit", "GIF (animated)"), ("wig", "MP3 (audio)"), ("wig", "GIF (animated)"), ("cartoon", "MP3 (audio)"), ("y2k", "MP3 (audio)"), ("aero", "MP3 (audio)"),
+                                      ("idol", "MP3 (audio)"), ("kitty", "MP4 (video)")])
+def test_skinned_window_download(server, tmp_path, skin, fmt):
+    app = QApplication.instance() or QApplication([])
+    if skin == "kit":
+        from media_downloader.skin_kit import KitWindow as Win
+    elif skin == "wig":
+        from media_downloader.skin_wig import WigWindow as Win
+    elif skin == "cartoon":
+        from media_downloader.skin_cartoon import CartoonWindow as Win
+    elif skin == "y2k":
+        from media_downloader.skin_y2k import Y2KWindow as Win
+    elif skin == "aero":
+        from media_downloader.skin_aero import AeroWindow as Win
+    elif skin == "idol":
+        from media_downloader.skin_idol import IdolWindow as Win
+    else:
+        from media_downloader.skin import SkinnedWindow as Win
+    w = Win()
+    w.settings.clear()
+    w.show()
+    w.out_edit.setText(str(tmp_path))
+    w.format_combo.setCurrentText(fmt)
+    w.url_edit.setText(server)
+    w.download_btn.click()
+    deadline = time.time() + 60
+    while (w.busy or w.queue) and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+    status = w.table.item(0, 2).text()
+    w.close()
+    w.settings.clear()  # after close(), which saves settings
+    assert status.startswith("✔"), status
+    ext = {"MP3": ".mp3", "GIF": ".gif", "MP4": ".mp4"}[fmt.split()[0]]
+    assert any(f.endswith(ext) for f in os.listdir(tmp_path))
+
+
+def test_leek_cursor():
+    app = QApplication.instance() or QApplication([])
+    from media_downloader.gui import make_cursor
+    c = make_cursor(app)
+    assert c is not None
+    assert c.pixmap().height() >= 48
+    assert c.hotSpot().x() < 5 and 5 < c.hotSpot().y() < 15
+
+
+def _kit(app):
+    from media_downloader.skin_kit import KitWindow
+    w = KitWindow()
+    w.settings.clear()
+    w.show()
+    app.processEvents()
+    return w
+
+
+def _wait(app, cond, secs=60):
+    deadline = time.time() + secs
+    while not cond() and time.time() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+    app.processEvents()
+
+
+def _done(w, app, secs=60):
+    _wait(app, lambda: not (w.busy or w.queue), secs)
+    w._skip_close_confirm = True
+    w.close()
+    w.settings.clear()
+
+
+def test_kit_idle_and_inline_errors():
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    assert w.url_edit.text() == ""
+    assert w.name_label.text() == "Ready"
+    assert not w.cancel_btn.isEnabled()
+    w.download_btn.click()                       # empty link: inline error, no dialog
+    assert w.name_label.property("state") == "error"
+    assert w.url_edit.property("error") is True
+    w.url_edit.setText("youtu.be/abc")
+    w.url_edit.returnPressed.emit()
+    assert "http" in w.name_label.text()
+    assert not w.busy and not w.queue
+    w.url_edit.textEdited.emit("x")              # typing clears the error
+    assert not w.url_edit.property("error")
+    _done(w, app)
+
+
+def test_kit_running_then_done(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText(server)
+    w.download_btn.click()
+    assert w.busy and w.cancel_btn.isEnabled()
+    w.url_edit.setText(server)                   # same link again: refused while running
+    w.download_btn.click()
+    assert "already" in w.name_label.text().lower()
+    assert len(w.queue) == 0
+    _wait(app, lambda: not w.busy)
+    assert w.name_label.text().startswith("Saved"), w.name_label.text()
+    assert w.name_label.property("state") == "done"
+    assert w.percent_label.text() == "100%"
+    assert w.bar.value() == 100
+    assert int(w.settings.value("stats/count", 0)) == 1
+    _done(w, app)
+
+
+def test_kit_cancel(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText(server)
+    w.download_btn.click()
+    _wait(app, lambda: w.worker.current is not None, 20)
+    w.cancel_btn.click()
+    _wait(app, lambda: not w.busy)
+    assert w.name_label.text() == "Cancelled"
+    assert not w.cancel_btn.isEnabled()
+    _done(w, app)
+
+
+def test_kit_download_error(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText(server.replace("clip.mp4", "missing.mp4"))
+    w.download_btn.click()
+    _wait(app, lambda: not w.busy)
+    assert w.name_label.property("state") == "error"
+    assert w.name_label.text() and w.name_label.text() != "Ready"
+    _done(w, app)
+
+
+def test_kit_window_shape():
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    assert (w.width(), w.height()) == (720, 720)
+    m = w.canvas.shape_mask()
+    assert m.contains(w.canvas.rect().center())
+    assert not m.contains(w.canvas.rect().topLeft())   # transparent corners
+    for b in (w.min_btn, w.close_btn, w.queue_btn, w.stats_btn, w.download_btn, w.uninstall_btn):
+        assert m.contains(b.geometry().center())
+    _done(w, app)
+
+
+def test_kit_display_shows_thumbnail_only_while_downloading(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.url_edit.setText(server)                    # pasting alone keeps the display black
+    _wait(app, lambda: False, 1.5)
+    assert w.canvas.video is None
+    w._start_preview(server)                      # what a starting download does
+    _wait(app, lambda: w.canvas.video is not None, 30)
+    first = w.canvas.video
+    assert first is not None
+    w.out_edit.setText(str(tmp_path))             # a real download: black again once it ends
+    w.download_btn.click()
+    _wait(app, lambda: not w.busy)
+    _wait(app, lambda: False, 0.5)
+    assert w.name_label.text().startswith("Saved")
+    assert w.canvas.video is None
+    _done(w, app)
+
+
+def test_kit_launch_shows_finished_window_then_powers_on_screen():
+    app = QApplication.instance() or QApplication([])
+    from media_downloader.skin_kit import CRTPowerOn, KitWindow, launch
+    w = launch(app, KitWindow)
+    import sys
+    assert "yt_dlp" in sys.modules            # engine was ready before the window appeared
+    assert w.isVisible()
+    assert w.canvas.findChildren(CRTPowerOn)  # the display is switching on
+    _wait(app, lambda: not w.canvas.findChildren(CRTPowerOn), 3)
+    assert not w.canvas.findChildren(CRTPowerOn)
+    _done(w, app)
+
+
+def test_kit_status_while_downloading(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    from media_downloader.skin_kit import EATING
+    w = _kit(app)
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText(server)
+    w.download_btn.click()
+    assert w.name_label.text() == EATING
+    _wait(app, lambda: not w.busy)
+    _done(w, app)
+
+
+def test_kit_goodbye_animation_shape():
+    from media_downloader.skin_kit import Goodbye
+    seq = [Goodbye.scale_at(t / 50)[0] for t in range(51)]
+    assert max(seq) > 1.03                        # puffs up
+    assert min(seq[:25]) < 0.97                   # squashes and bounces back
+    assert seq[-1] == 0.0                         # gone at the end
+    assert all(0 <= Goodbye.scale_at(t / 50)[1] <= 1 for t in range(51))
+
+
+def test_kit_hello_animation_shape():
+    from media_downloader.skin_kit import Hello
+    seq = [Hello.scale_at(t / 50)[0] for t in range(51)]
+    assert seq[0] == 0.0 and abs(seq[-1] - 1.0) < 1e-9   # grows from nothing to full size
+    assert max(seq) > 1.03 and min(seq[30:]) < 0.99      # overshoots, then settles with a bounce
+
+
+def test_kit_update_button(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    from media_downloader import updater
+    w = _kit(app)
+    monkeypatch.setattr(updater, "check", lambda: None)
+    w.update_btn.click()
+    _wait(app, lambda: w.update_btn.isEnabled(), 5)
+    assert w.name_label.text().startswith("Up to date")
+
+    def offline():
+        raise updater.UpdateError("No internet connection")
+    monkeypatch.setattr(updater, "check", offline)
+    w.update_btn.click()
+    _wait(app, lambda: w.update_btn.isEnabled(), 5)
+    assert w.name_label.text() == "No internet connection"
+    assert w.name_label.property("state") == "error"
+    _done(w, app)

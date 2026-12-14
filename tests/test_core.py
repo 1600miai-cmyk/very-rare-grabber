@@ -1,0 +1,74 @@
+"""Offline tests: option building + full download/convert pipeline against a local HTTP server."""
+import functools
+import http.server
+import os
+import subprocess
+import threading
+
+import pytest
+
+from media_downloader.core import (Downloader, Job, build_ydl_opts, find_ffmpeg,
+                                   gif_ffmpeg_cmd, qualities_for, unique_path)
+
+FFMPEG = find_ffmpeg()
+
+
+def test_qualities():
+    assert "1080p" in qualities_for("mp4")
+    assert "320 kbps" in qualities_for("mp3")
+    assert "480 px" in qualities_for("gif")
+
+
+def test_mp4_opts_prefer_h264_at_1080():
+    o = build_ydl_opts(Job("https://x.com/a/status/1", "mp4", "1080p"), "/tmp", "ffmpeg")
+    assert o["format_sort"][0] == "res:1080"
+    assert "vcodec:h264" in o["format_sort"]
+    assert o["merge_output_format"] == "mp4"
+
+
+def test_best_mp4_does_not_cap_resolution():
+    o = build_ydl_opts(Job("https://youtu.be/x", "mp4", "Best"), "/tmp", "ffmpeg")
+    assert not any(s.startswith("res:") for s in o["format_sort"])
+
+
+def test_mp3_opts():
+    o = build_ydl_opts(Job("https://youtu.be/x", "mp3", "320 kbps"), "/tmp", "ffmpeg")
+    pp = o["postprocessors"][0]
+    assert pp == {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "320"}
+
+
+def test_gif_cmd():
+    cmd = gif_ffmpeg_cmd("ffmpeg", "in.mp4", "out.gif", 480, 15, 2, 5)
+    assert cmd[cmd.index("-ss") + 1] == "2.000"
+    assert cmd[cmd.index("-t") + 1] == "5.000"
+    assert "fps=15,scale=480" in cmd[cmd.index("-filter_complex") + 1]
+
+
+def test_unique_path(tmp_path):
+    p = tmp_path / "a.mp4"
+    p.write_text("x")
+    assert unique_path(str(p)).endswith("a (1).mp4")
+
+
+@pytest.mark.parametrize("ext,quality", [
+    ("mp4", "720p"), ("webm", "360p"), ("mp3", "192 kbps"), ("m4a", "256 kbps"),
+    ("wav", "Lossless"), ("gif", "320 px"),
+])
+def test_pipeline(server, tmp_path, ext, quality):
+    job = Job(server, ext, quality, out_dir=str(tmp_path), gif_duration=2, gif_fps=10)
+    events = []
+    out = Downloader(job, on_progress=lambda p, s: events.append(s)).run()
+    assert out.endswith("." + ext), out
+    assert os.path.getsize(out) > 1000
+    assert events[-1] == "Done"
+    if ext == "gif":
+        with open(out, "rb") as f:
+            assert f.read(6) in (b"GIF89a", b"GIF87a")
+
+
+def test_cancel(server, tmp_path):
+    dl = Downloader(Job(server, "mp4", "Best", out_dir=str(tmp_path)))
+    dl.cancel()
+    with pytest.raises(Exception):
+        dl.run()
+    assert os.listdir(tmp_path) == []
