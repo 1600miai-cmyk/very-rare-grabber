@@ -39,12 +39,12 @@ def looks_like_install(root: str) -> bool:
             and os.path.isfile(os.path.join(root, "media_downloader", "core.py")))
 
 
-def schedule_removal(root: str, pid: int | None = None) -> str:
+def schedule_removal(root: str, pid: int | None = None, verify: bool = True) -> str:
     """Write and start a detached script that waits for `pid` to exit, then deletes `root`.
 
     Returns the script path. Raises ValueError if `root` doesn't look like the app.
     """
-    if not looks_like_install(root):
+    if verify and not looks_like_install(root):
         raise ValueError(f"Refusing to delete {root!r}: it doesn't look like this app's folder.")
     pid = pid or os.getpid()
     if os.name == "nt":
