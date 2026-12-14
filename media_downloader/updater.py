@@ -117,6 +117,11 @@ def check(current: str = __version__, build: int | None = None) -> dict | None:
     elif not newer_tag:
         return None
     want = f"{APP_EXE}-{platform_tag()}.zip"
+    kind = "zip"
+    if frozen() and setup_installed():
+        # installed with the Windows Setup: update by running the new Setup silently
+        # (it closes the app, replaces every file with retries and keeps the uninstaller)
+        want, kind = f"{APP_EXE}-Setup.exe", "setup"
     asset = next((a for a in rel.get("assets", []) if a.get("name") == want), None)
     if frozen():
         if not asset:
@@ -125,15 +130,23 @@ def check(current: str = __version__, build: int | None = None) -> dict | None:
     else:
         url, size = rel.get("zipball_url"), 0
     version = tag.lstrip("v")
-    return {"version": version, "tag": tag, "url": url, "size": size, "build": remote_build,
+    return {"version": version, "tag": tag, "url": url, "size": size, "build": remote_build, "kind": kind,
             "label": current_label(version, remote_build),
             "notes": (rel.get("body") or "").strip()}
 
 
+def setup_installed(root: str | None = None) -> bool:
+    """True when this copy was installed by the Windows Setup (its uninstaller is there)."""
+    root = root or install_root()
+    return os.name == "nt" and os.path.isfile(os.path.join(root, "unins000.exe"))
+
+
 def download(info: dict, progress=lambda done, total: None) -> str:
-    """Download and unpack the update. Returns the folder holding the new app."""
+    """Download and unpack the update. Returns the folder holding the new app
+    (or, for a Setup update, the downloaded Setup .exe)."""
     work = tempfile.mkdtemp(prefix="vrg_update_")
-    zpath = os.path.join(work, "update.zip")
+    setup = info.get("kind") == "setup"
+    zpath = os.path.join(work, f"{APP_EXE}-Setup.exe" if setup else "update.zip")
     try:
         with _get(info["url"], accept="application/octet-stream", timeout=60) as r, \
                 open(zpath, "wb") as f:
@@ -145,6 +158,8 @@ def download(info: dict, progress=lambda done, total: None) -> str:
                 progress(done, total)
     except OSError as e:
         raise UpdateError(f"Download failed: {e}") from None
+    if setup:
+        return zpath
     out = os.path.join(work, "new")
     _unzip(zpath, out)
     os.remove(zpath)
@@ -194,6 +209,9 @@ def apply(new_root: str, pid: int | None = None) -> None:
         _copy_source(new_root, root)
         _start([sys.executable, os.path.join(root, "main.py")], root)
         return
+    if new_root.lower().endswith(".exe"):
+        _schedule_setup(root, new_root, pid or os.getpid())
+        return
     # stage next to the app first, so the final swap is a quick rename on the same drive
     staged = root.rstrip("\\/") + ".new"
     shutil.rmtree(staged, ignore_errors=True)
@@ -224,6 +242,32 @@ def _start(cmd: list[str], cwd: str):
     subprocess.Popen(cmd, **kw)
 
 
+def _schedule_setup(root: str, setup: str, pid: int) -> str:
+    """Windows Setup install: wait for the app to quit, run the new Setup silently (it
+    waits for its own installer to finish), then start the updated app."""
+    exe = os.path.join(root, APP_EXE + ".exe")
+    script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.bat")
+    sys32 = r"%SystemRoot%\System32"
+    ping = f"{sys32}\\PING.EXE -n 2 127.0.0.1 >nul"
+    with open(script, "w", encoding="mbcs", errors="replace") as f:
+        f.write(
+            "@echo off\r\n"
+            ":wait\r\n"
+            f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
+            f"&& ({ping} & goto wait)\r\n"
+            f"{ping}\r\n"
+            f'"{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL\r\n'
+            f'start "" "{exe}"\r\n'
+            f'del "{setup}"\r\n'
+            'del "%~f0"\r\n'
+        )
+    subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(),
+                     creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     close_fds=True)
+    return script
+
+
 def _schedule_swap(root: str, new_root: str, pid: int) -> str:
     old = root.rstrip("\\/") + ".old"
     if os.name == "nt":
@@ -246,7 +290,14 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
                 f'if "!n!"=="30" (start "" "{exe}" & goto end)\r\n'
                 f"{ping} & goto move\r\n"
                 ":moved\r\n"
-                f'move "{new_root}" "{root}" >nul || move "{old}" "{root}" >nul\r\n'
+                "set m=0\r\n"
+                ":movein\r\n"
+                f'move "{new_root}" "{root}" >nul 2>&1 && goto moved_in\r\n'
+                "set /a m+=1\r\n"
+                f'if not "!m!"=="30" ({ping} & goto movein)\r\n'
+                f'move "{old}" "{root}" >nul\r\n'
+                f'start "" "{exe}" & goto end\r\n'
+                ":moved_in\r\n"
                 # keep the Windows installer's uninstaller with the new files
                 f'copy /y "{old}\\unins*.*" "{root}\\" >nul 2>&1\r\n'
                 f'start "" "{exe}"\r\n'
