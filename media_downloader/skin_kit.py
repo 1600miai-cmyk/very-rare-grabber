@@ -117,6 +117,13 @@ EATING = "miku is eating, wait a little"   # status line while a download runs (
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
+def mix(a: QColor, b: QColor, t: float) -> QColor:
+    if t <= 0:
+        return QColor(a)
+    return QColor(round(a.red() + (b.red() - a.red()) * t), round(a.green() + (b.green() - a.green()) * t),
+                  round(a.blue() + (b.blue() - a.blue()) * t), round(a.alpha() + (b.alpha() - a.alpha()) * t))
+
+
 def kit_pixmap(name: str) -> QPixmap:
     return QPixmap(os.path.join(KIT, name + ".png"))
 
@@ -279,6 +286,13 @@ class PixelButton(HoverGrow, QAbstractButton):
         self.icon_name = icon
         self._hover_init()
         self.GROW = 0.04
+        self.pinkable = False       # the Download button: pink on hover/press, held while busy
+        self._pink = 0.0
+        self._held = False
+        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+        self._fade = QVariantAnimation(self)
+        self._fade.setEasingCurve(QEasingCurve.InOutSine)
+        self._fade.valueChanged.connect(self._set_pink)
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
@@ -294,14 +308,16 @@ class PixelButton(HoverGrow, QAbstractButton):
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         on = self.isEnabled()
         lift = 1.0 + 0.06 * self._amt if not self.isDown() else 0.9
-        for at, c in ((0, "#ffffff"), (0.42, "#b8e6df"), (0.9, "#3a9e98"), (1, "#e9fffb")):
-            col = QColor(c)
+        pk = self._pink if on else 0.0
+        for at, c, pc in ((0, "#ffffff", "#ffffff"), (0.42, "#b8e6df", "#ffc4e4"),
+                          (0.9, "#3a9e98", "#d9579d"), (1, "#e9fffb", "#ffeaf5")):
+            col = mix(QColor(c), QColor(pc), pk)
             if not on:
                 col = QColor(col.red() // 3, col.green() // 3 + 20, col.blue() // 3 + 30)
             elif lift != 1.0:
                 col = col.lighter(round(lift * 100))
             g.setColorAt(at, col)
-        p.setPen(QPen(QColor("#9fd8d0" if on else "#2b5d66"), 2))
+        p.setPen(QPen(mix(QColor("#9fd8d0"), QColor("#ffb0da"), pk) if on else QColor("#2b5d66"), 2))
         p.setBrush(g)
         p.drawRoundedRect(r, rad, rad)
         pill = QPainterPath()
@@ -329,6 +345,40 @@ class PixelButton(HoverGrow, QAbstractButton):
         p.end()
 
     focusReason_keyboard = False
+
+    def _set_pink(self, v):
+        self._pink = float(v)
+        self.update()
+
+    def _pink_to(self, target: float, ms: int):
+        self._fade.stop()
+        if ms <= 0:
+            return self._set_pink(target)
+        self._fade.setDuration(ms)
+        self._fade.setStartValue(self._pink)
+        self._fade.setEndValue(float(target))
+        self._fade.start()
+
+    def enterEvent(self, ev):
+        if self.pinkable and self.isEnabled():
+            self._pink_to(1.0, 120)
+        super().enterEvent(ev)
+
+    def leaveEvent(self, ev):
+        if self.pinkable and not self._held:
+            self._pink_to(0.0, 0)                # hover only: straight back to blue
+        super().leaveEvent(ev)
+
+    def hold_pink(self):
+        """A download started: stay pink until release_pink()."""
+        self._held = True
+        self._pink_to(1.0, 120)
+
+    def release_pink(self):
+        """Downloads finished: fade back to blue (unless the mouse is still on it)."""
+        self._held = False
+        if not self.underMouse():
+            self._pink_to(0.0, 900)
 
     def focusInEvent(self, ev):
         self.focusReason_keyboard = ev.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
@@ -688,6 +738,7 @@ class KitWindow(MainWindow):
         self.quality_combo = place(QComboBox(), "quality")
         self.quality_combo.setAccessibleName("Quality")
         self.download_btn = pix("download", "↓ DOWNLOAD", "Download", self._add_job)
+        self.download_btn.pinkable = True
 
         # ---- destination
         self.save_label = place(QLabel("Save to"), "saveLabel")
@@ -900,6 +951,7 @@ class KitWindow(MainWindow):
         self._clear_url_error()
         from .sound import play
         play("download")                # Tom's disc sound (50% volume, fades out)
+        self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
         super()._add_job()
 
     def _pump(self):
@@ -953,6 +1005,8 @@ class KitWindow(MainWindow):
         self._running_url = None
         self._stop_preview()            # back to a black display (the next job restarts it)
         super()._on_finished(row, ok, info)
+        if not self.busy and not self.queue:
+            self.download_btn.release_pink()
 
     def _cancel(self):
         super()._cancel()

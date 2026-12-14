@@ -250,3 +250,22 @@ def test_download_sound(monkeypatch):
     w.download_btn.click()
     assert calls == ["download"]
     _done(w, app)
+
+
+def test_kit_download_button_pink(server, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    b = w.download_btn
+    w.url_edit.setText("")
+    b.click()                                      # refused: not held
+    assert not b._held
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText(server)
+    b.click()
+    assert b._held
+    _wait(app, lambda: b._pink > 0.99, 2)
+    _wait(app, lambda: not w.busy)
+    assert not b._held
+    _wait(app, lambda: b._pink < 0.01, 3)          # faded back to blue
+    assert b._pink < 0.01
+    _done(w, app)
