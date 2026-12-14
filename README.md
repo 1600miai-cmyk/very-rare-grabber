@@ -35,6 +35,8 @@ It wears Tom's own design (from his design kit): a glossy turquoise round head w
 
 The kit's artwork lives in `media_downloader/kit/` (rebuild it with `python tools/make_kit_assets.py <kit folder>`).
 
+Size: the head shows at half size (tamagotchi-style); `python main.py --big` shows it full size.
+
 Other looks: `python main.py --wig` (3D chrome twin tails), `--cartoon` (flat cartoon), `--y2k` (3D teal chrome), `--aero` (Frutiger Aero glass), `--chrome` (liquid-chrome head), `--kitty` (the silver cat-eared skin) or `--classic` (a normal window).
 
 | Format | Options |

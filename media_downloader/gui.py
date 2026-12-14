@@ -475,9 +475,10 @@ def make_cursor(app, crt: bool = False) -> QCursor | None:
     if src.isNull():
         return None
     dpr = app.devicePixelRatio()
-    scale = CURSOR_HEIGHT * dpr / src.height()
+    height = CURSOR_HEIGHT / ui_scale()          # same on-screen size when the UI is scaled down
+    scale = height * dpr / src.height()
     mode = Qt.FastTransformation if crt else Qt.SmoothTransformation   # crt: keep hard pixels
-    pm = src.scaledToHeight(round(CURSOR_HEIGHT * dpr), mode)
+    pm = src.scaledToHeight(round(height * dpr), mode)
     if crt:
         pm = QPixmap.fromImage(crt_cursor_image(pm.toImage(), max(1, round(dpr))))
     pm.setDevicePixelRatio(dpr)
@@ -522,7 +523,22 @@ def crt_cursor_image(img, unit: int = 1):
     return out
 
 
+KIT_SCALE = 0.5   # the default design shows at half its drawn size: small, like a tamagotchi
+OTHER_SKINS = ("--classic", "--kitty", "--chrome", "--aero", "--y2k", "--cartoon", "--wig")
+
+
+def ui_scale() -> float:
+    try:
+        return float(os.environ.get("QT_SCALE_FACTOR", "1")) or 1.0
+    except ValueError:
+        return 1.0
+
+
 def main():
+    # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
+    if (not any(a in sys.argv for a in OTHER_SKINS) and "--big" not in sys.argv
+            and "QT_SCALE_FACTOR" not in os.environ):
+        os.environ["QT_SCALE_FACTOR"] = str(KIT_SCALE)
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)

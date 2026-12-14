@@ -72,10 +72,17 @@ def load_pixel_font() -> str:
 
 def pixel_font(family: str, size: int = FONT_PX):
     from PySide6.QtGui import QFont
+    from PySide6.QtGui import QGuiApplication
     f = QFont(family)
     f.setPixelSize(size)
-    f.setStyleStrategy(QFont.NoAntialias)
     f.setHintingPreference(QFont.PreferNoHinting)
+    # hard pixels only when the glyph grid lands on whole screen pixels (e.g. 22 px at
+    # half scale = 11 px, the font's own grid); otherwise a soft edge looks cleaner
+    scr = QGuiApplication.primaryScreen()
+    device = size * (scr.devicePixelRatio() if scr else 1.0)
+    grid = device / 11
+    if abs(grid - round(grid)) < 0.06 and round(grid) >= 1:
+        f.setStyleStrategy(QFont.NoAntialias)
     return f
 
 
@@ -655,7 +662,8 @@ class KitWindow(MainWindow):
 
         self.setCentralWidget(canvas)
         self.setFixedSize(SIZE, SIZE)
-        self.setMask(canvas.shape_mask())
+        # no setMask: a mask is 1-bit and gives jagged edges; the translucent window's own
+        # alpha already shapes it (and lets clicks through outside the head)
         self.setTabOrder(self.url_edit, self.paste_btn)
         self._title = ""
         self._running_url = None
