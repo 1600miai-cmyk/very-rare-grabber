@@ -56,6 +56,7 @@ SCREEN_LAYOUT = {
     "size": (140, 442, 210, 22), "percent": (350, 442, 70, 22), "speed": (420, 442, 166, 22),
     "cancel": (178, 474, 170, 30), "openFolder": (356, 474, 190, 30),
     "update": (222, 510, 130, 22),
+    "secretClose": (126, 206, 30, 30),
     "uninstall": (360, 510, 140, 22),
 }
 PIXEL_FONT = "Departure Mono"     # a true bitmap face: 11 px grid, drawn without anti-aliasing
@@ -93,22 +94,40 @@ def rect(name: str) -> tuple[int, int, int, int]:
     return px(x), px(y), px(w), px(h)
 
 
+MOUTH = (  # the black mouth of the shell, traced from shell.png (1254 px art coords)
+    (1090.8, 640.0), (1090.1, 664.3), (1088.8, 688.5), (1086.9, 712.8), (1084.0, 737.1), (1080.1, 761.4),
+    (1075.0, 785.6), (1068.5, 809.5), (1060.6, 833.0), (1050.9, 856.0), (1039.1, 877.9), (1024.7, 898.3),
+    (1007.5, 916.5), (987.5, 932.0), (965.0, 944.4), (940.7, 953.7), (915.2, 960.1), (889.6, 964.3),
+    (864.4, 966.8), (840.2, 968.2), (817.1, 969.2), (795.1, 969.9), (774.1, 970.4), (754.0, 970.8),
+    (734.6, 971.1), (715.7, 971.2), (697.4, 971.2), (679.4, 971.1), (661.8, 971.1), (644.3, 971.0),
+    (627.0, 971.0), (609.7, 971.0), (592.2, 971.1), (574.6, 971.1), (556.6, 971.2), (538.2, 971.4),
+    (519.3, 971.6), (499.7, 971.7), (479.4, 971.6), (458.2, 971.3), (436.0, 970.9), (412.6, 970.2),
+    (387.9, 969.1), (362.0, 967.2), (335.2, 964.1), (308.1, 958.9), (281.8, 950.9), (257.2, 939.4),
+    (235.5, 924.5), (217.1, 906.2), (202.2, 885.3), (190.4, 862.5), (181.2, 838.5), (174.3, 813.8),
+    (170.1, 788.5), (169.4, 762.6), (172.3, 736.7), (178.4, 711.1), (184.7, 686.5), (187.9, 663.0),
+    (188.1, 640.0), (186.0, 616.9), (184.1, 593.4), (185.0, 570.0), (186.1, 546.3), (185.9, 521.8),
+    (183.9, 496.0), (180.0, 468.4), (178.9, 440.5), (182.4, 413.5), (191.6, 388.6), (206.9, 367.2),
+    (227.0, 349.4), (251.1, 335.6), (278.2, 325.9), (306.6, 319.6), (335.2, 315.9), (362.9, 313.8),
+    (389.2, 312.7), (414.0, 312.0), (437.4, 311.6), (459.5, 311.3), (480.5, 311.0), (500.6, 310.7),
+    (520.0, 310.6), (538.7, 310.4), (556.9, 310.4), (574.8, 310.2), (592.3, 310.1), (609.7, 310.1),
+    (627.0, 310.2), (644.3, 310.4), (661.6, 310.6), (679.2, 310.7), (697.0, 310.7), (715.2, 310.7),
+    (734.0, 310.8), (753.3, 311.0), (773.4, 311.2), (794.3, 311.6), (816.3, 312.0), (839.5, 312.7),
+    (864.1, 313.7), (890.1, 315.2), (917.2, 317.7), (945.1, 321.9), (972.7, 328.8), (998.7, 339.0),
+    (1021.7, 353.2), (1041.0, 371.2), (1056.0, 392.3), (1067.0, 415.8), (1074.9, 440.6), (1080.1, 466.1),
+    (1083.7, 491.6), (1086.3, 516.9), (1088.2, 542.0), (1089.7, 566.7), (1090.6, 591.3), (1091.0, 615.7),
+)
+
+
 def screen_path() -> QPainterPath:
-    """The dark display, in window pixels (shell.svg's screen-blanking path)."""
-    pts = QPainterPath()
-    P = lambda x, y: QPointF(x * S, y * S)  # noqa: E731
-    pts.moveTo(P(201, 400))
-    pts.quadTo(P(212, 338), P(322, 332))
-    pts.lineTo(P(927, 332))
-    pts.quadTo(P(1024, 338), P(1057, 413))
-    pts.lineTo(P(1057, 837))
-    pts.quadTo(P(1031, 930), P(941, 943))
-    pts.lineTo(P(800, 960))
-    pts.lineTo(P(448, 960))
-    pts.lineTo(P(320, 945))
-    pts.quadTo(P(212, 917), P(201, 835))
-    pts.closeSubpath()
-    return pts
+    """The whole black mouth, in window pixels: a smooth curve through MOUTH."""
+    pts = [QPointF(x * S, y * S) for x, y in MOUTH]
+    n = len(pts)
+    mid = lambda a, b: QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)  # noqa: E731
+    path = QPainterPath(mid(pts[-1], pts[0]))
+    for i in range(n):
+        path.quadTo(pts[i], mid(pts[i], pts[(i + 1) % n]))
+    path.closeSubpath()
+    return path
 
 
 SCREEN = screen_path()
@@ -488,11 +507,6 @@ class CRTOverlay(QWidget):
         self.setGeometry(box)
         self._path = SCREEN.translated(-box.x(), -box.y())
         self._cache: QPixmap | None = None
-        self.pink = 0.0             # 0..1: the whole display turns pink while downloading
-
-    def set_pink(self, v: float):
-        self.pink = float(v)
-        self.update()
 
     def _render(self, dpr: float) -> QPixmap:
         pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -542,15 +556,6 @@ class CRTOverlay(QWidget):
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
             self._cache = self._render(dpr)
         p = QPainter(self)
-        if self.pink > 0.005:
-            k = self.pink
-            p.setRenderHint(QPainter.Antialiasing)
-            # lift the dark tube to a deep pink, then tint everything on it (text, pills, bar)
-            p.setCompositionMode(QPainter.CompositionMode_Screen)
-            p.fillPath(self._path, QColor(round(70 * k), round(8 * k), round(42 * k)))
-            p.setCompositionMode(QPainter.CompositionMode_Multiply)
-            p.fillPath(self._path, mix(QColor(255, 255, 255), QColor(255, 150, 205), k))
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.drawPixmap(0, 0, self._cache)
         p.end()
 
@@ -567,6 +572,13 @@ class KitCanvas(QWidget):
         self._cache: QPixmap | None = None
         self.video: QImage | None = None        # current preview frame or thumbnail
         self.title_font = None          # set by the window once the pixel font is loaded
+
+    movie: QImage | None = None
+
+    def set_movie(self, img: QImage | None):
+        """Secret mode: a full, untinted picture fitted into the display (no title)."""
+        self.movie = img
+        self.update(SCREEN.boundingRect().toAlignedRect())
 
     def set_video(self, img: QImage | None):
         self.video = blue_tint(img) if img is not None and not img.isNull() else None
@@ -618,6 +630,21 @@ class KitCanvas(QWidget):
         p = QPainter(self)
         r = ev.rect()
         p.drawPixmap(QRectF(r), self._cache, QRectF(r.x() * dpr, r.y() * dpr, r.width() * dpr, r.height() * dpr))
+        if self.movie is not None:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            box = SCREEN.boundingRect()
+            p.save()
+            p.setClipPath(SCREEN)
+            p.fillRect(box, QColor(0, 0, 0))
+            iw, ih = self.movie.width(), self.movie.height()
+            k = min(box.width() / iw, box.height() / ih)                # whole picture visible
+            tgt = QRectF(0, 0, iw * k, ih * k)
+            tgt.moveCenter(box.center())
+            p.drawImage(tgt, self.movie)
+            p.restore()
+            p.end()
+            return
         if self.video is not None:
             p.setRenderHint(QPainter.Antialiasing)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -744,6 +771,7 @@ class KitWindow(MainWindow):
         self.url_edit.setAccessibleName("Link")
         self.url_edit.returnPressed.connect(self._add_job)
         self.url_edit.textEdited.connect(self._clear_url_error)
+        self.url_edit.textEdited.connect(self._check_secret)
         self.paste_btn = pix("paste", "Paste", "Paste the link from the clipboard", self._paste)
 
         self.format_combo = place(QComboBox(), "format")
@@ -833,6 +861,14 @@ class KitWindow(MainWindow):
                 w.setFont(f)
         self.crt = CRTOverlay(canvas)
         self.crt.raise_()
+        # secret movie: a small close cross in the display's top-left corner
+        self._secret_x = place(PixelButton("×", "Stop the video (Esc)"), "secretClose")
+        self._secret_x.setObjectName("secretClose")
+        self._secret_x.clicked.connect(self._secret_stop)
+        self._secret_x.hide()
+        self._movie_timer = QTimer(self)
+        self._movie_timer.setTimerType(Qt.PreciseTimer)
+        self._movie_timer.timeout.connect(self._show_movie_frame)
 
         self.setCentralWidget(canvas)
         self.setFixedSize(SIZE, SIZE)
@@ -966,7 +1002,6 @@ class KitWindow(MainWindow):
         from .sound import play
         play("download")                # Tom's disc sound (50% volume, fades out)
         self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
-        self._mouth_to(1.0, 350)        # and the whole display with it
         super()._add_job()
 
     def _pump(self):
@@ -1022,7 +1057,6 @@ class KitWindow(MainWindow):
         super()._on_finished(row, ok, info)
         if not self.busy and not self.queue:
             self.download_btn.release_pink()
-            self._mouth_to(0.0, 900)
 
     def _cancel(self):
         super()._cancel()
@@ -1063,18 +1097,96 @@ class KitWindow(MainWindow):
         self._frame_timer.stop()
         super().closeEvent(ev)
 
-    def _mouth_to(self, target: float, ms: int):
-        from PySide6.QtCore import QEasingCurve, QVariantAnimation
-        if not hasattr(self, "_mouth_anim"):
-            self._mouth_anim = QVariantAnimation(self)
-            self._mouth_anim.setEasingCurve(QEasingCurve.InOutSine)
-            self._mouth_anim.valueChanged.connect(self.crt.set_pink)
-        a = self._mouth_anim
-        a.stop()
-        a.setDuration(ms)
-        a.setStartValue(self.crt.pink)
-        a.setEndValue(float(target))
-        a.start()
+    # ---- secret: type SATURN in the link field ---------------------------------
+    SECRET_WORD = "SATURN"
+    _secret = False
+
+    def _check_secret(self, text: str):
+        if text.strip().upper() == self.SECRET_WORD and not self._secret and not self.busy:
+            QTimer.singleShot(0, self._secret_start)
+
+    def _screen_widgets(self):
+        box = SCREEN.boundingRect().toRect()
+        skip = (self.crt, self.min_btn, self.close_btn, self.queue_btn, self.stats_btn)
+        return [c for c in self.canvas.children()
+                if isinstance(c, QWidget) and c.isVisible() and c not in skip
+                and not isinstance(c, CRTPowerOn) and box.intersects(c.geometry())]
+
+    def _switch_screen(self, change):
+        """CRT switches off, `change()` swaps what's on the display, CRT switches on."""
+        def dark():
+            change()
+            on = CRTPowerOn(self.canvas)
+            on.start()
+            off.hide()
+            off.deleteLater()
+            if self._secret_x.isVisible():
+                self._secret_x.raise_()
+        off = CRTPowerOn(self.canvas, reverse=True, done=dark)
+        off.start()
+
+    def _secret_start(self):
+        from .secret import MoviePlayer, movie_path
+        if not os.path.isfile(movie_path()):
+            return
+        self._secret = True
+        self.url_edit.clear()
+        self._clear_url_error()
+
+        def show_movie():
+            self._secret_hidden = self._screen_widgets()
+            for wdg in self._secret_hidden:
+                wdg.hide()
+            black = QImage(4, 3, QImage.Format_RGB888)
+            black.fill(QColor(0, 0, 0))
+            self.canvas.set_movie(black)
+            self._movie_ended = False
+            self._movie_frame = None
+            self._secret_x.show()
+            self._secret_x.raise_()
+            box = SCREEN.boundingRect()
+            self._player = MoviePlayer(movie_path(), self._post_movie_frame, self._post_movie_end,
+                                       max_w=round(box.width() * 1.5))
+            self._player.start()
+            self._movie_timer.start(15)
+        self._switch_screen(show_movie)
+
+    def _post_movie_frame(self, w: int, h: int, data: bytes):     # player thread
+        self._movie_frame = (w, h, data)
+
+    def _post_movie_end(self):                                     # player thread
+        self._movie_ended = True
+
+    def _show_movie_frame(self):
+        f, self._movie_frame = getattr(self, "_movie_frame", None), None
+        if f is not None and self._secret:
+            w, h, data = f
+            self.canvas.set_movie(QImage(data, w, h, w * 3, QImage.Format_RGB888).copy())
+        if getattr(self, "_movie_ended", False):
+            self._movie_ended = False
+            self._secret_stop()
+
+    def _secret_stop(self):
+        if not self._secret:
+            return
+        self._secret = False
+        self._movie_timer.stop()
+        if getattr(self, "_player", None):
+            self._player.stop()
+            self._player = None
+        self._secret_x.hide()
+
+        def back():
+            self.canvas.set_movie(None)
+            for wdg in getattr(self, "_secret_hidden", []):
+                wdg.show()
+            self._secret_hidden = []
+        self._switch_screen(back)
+
+    def keyPressEvent(self, ev):
+        if self._secret and ev.key() == Qt.Key_Escape:
+            return self._secret_stop()
+        super().keyPressEvent(ev)
 
     def _finish_close(self):
         self._goodbye = None
@@ -1271,8 +1383,10 @@ class CRTPowerOn(QWidget):
 
     DURATION = 0.55   # seconds
 
-    def __init__(self, parent):
+    def __init__(self, parent, reverse: bool = False, done=None):
         super().__init__(parent)
+        self.reverse = reverse      # True: switch-off (picture collapses to a line, a dot, dark)
+        self._done = done
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         box = SCREEN.boundingRect().toAlignedRect()
         self.setGeometry(box)
@@ -1296,12 +1410,21 @@ class CRTPowerOn(QWidget):
         self.update()
         if self._t >= 1.0:
             self._timer.stop()
-            self.hide()
-            self.deleteLater()
+            done, self._done = self._done, None
+            if self.reverse:
+                self._t = -1.0          # stays dark until the caller removes it
+                self.update()
+            else:
+                self.hide()
+                self.deleteLater()
+            if done:
+                done()
 
     def paintEvent(self, _ev):
         w, h = self.width(), self.height()
         t = self._t
+        if self.reverse and t >= 0:
+            t = 1.0 - t * 0.999         # the switch-on, played backwards
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setClipPath(self._path)

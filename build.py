@@ -42,6 +42,7 @@ args = [
     "--add-data", f"{os.path.join(ROOT, 'media_downloader', 'fonts')}{sep}media_downloader/fonts",
     "--add-data", f"{os.path.join(ROOT, 'media_downloader', 'kit')}{sep}media_downloader/kit",
     "--add-data", f"{os.path.join(ROOT, 'media_downloader', 'sounds')}{sep}media_downloader/sounds",
+    "--add-data", f"{os.path.join(ROOT, 'media_downloader', 'media')}{sep}media_downloader/media",
     "--exclude-module", "tkinter",
     # binaries are staged in bin/ above; skip the duplicate copies these packages carry
     "--exclude-module", "imageio_ffmpeg",

@@ -31,6 +31,7 @@ It wears Tom's own design (from his design kit): a glossy turquoise round head w
   display. While downloading you see the title, %, MB done / total and speed; the bar sweeps when the size is unknown.
 - While a download runs, its thumbnail shows dimmed inside the display behind the controls (a frame of the video
   if the link has no thumbnail). Before and after, the display is black.
+- Secret: type SATURN in the link field. The screen switches off, plays a video with sound, and switches back on when it ends (or with the little × top-left, or Esc).
 - GIFs use 15 fps and the first 10 seconds (the design has no slot for GIF timing; `--wig` and older skins still have it).
 
 The kit's artwork lives in `media_downloader/kit/` (rebuild it with `python tools/make_kit_assets.py <kit folder>`).

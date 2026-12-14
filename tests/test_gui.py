@@ -264,9 +264,24 @@ def test_kit_download_button_pink(server, tmp_path):
     b.click()
     assert b._held
     _wait(app, lambda: b._pink > 0.99, 2)
-    _wait(app, lambda: w.crt.pink > 0.99 or not w.busy, 2)
     _wait(app, lambda: not w.busy)
     assert not b._held
-    _wait(app, lambda: b._pink < 0.01 and w.crt.pink < 0.01, 3)   # faded back to blue
-    assert b._pink < 0.01 and w.crt.pink < 0.01
+    _wait(app, lambda: b._pink < 0.01, 3)   # faded back to blue
+    assert b._pink < 0.01
+    _done(w, app)
+
+
+def test_kit_secret_saturn_movie():
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    assert w.download_btn.isVisible()
+    w.url_edit.setText("saturn")
+    w.url_edit.textEdited.emit("saturn")
+    _wait(app, lambda: w.canvas.movie is not None and w.canvas.movie.width() > 4, 15)
+    assert w._secret and w._secret_x.isVisible()
+    assert not w.download_btn.isVisible() and not w.url_edit.isVisible()
+    assert w.canvas.movie.width() > 4                  # real frames arrive
+    w._secret_x.click()
+    _wait(app, lambda: w.download_btn.isVisible(), 5)
+    assert not w._secret and w.canvas.movie is None and not w._secret_x.isVisible()
     _done(w, app)
