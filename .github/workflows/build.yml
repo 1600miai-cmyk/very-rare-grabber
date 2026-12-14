@@ -18,7 +18,32 @@ permissions:
   contents: write   # lets the workflow create the release
 
 jobs:
+  # slim ffmpeg (tools/build_ffmpeg.sh): ~28 MB instead of ~105 MB, cached between runs
+  ffmpeg:
+    strategy:
+      matrix:
+        target: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffout
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('tools/build_ffmpeg.sh') }}
+      - name: Build ffmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev libssl-dev
+          bash tools/build_ffmpeg.sh ${{ matrix.target }} ffout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffout/
+
   build:
+    needs: ffmpeg
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +60,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3
       - name: Install deps
         run: python -m pip install -r requirements-build.txt
+      - name: Slim ffmpeg
+        if: runner.os != 'macOS'
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: slimff
+      - name: Use slim ffmpeg
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          chmod +x slimff/* || true
+          F=$(ls "$PWD"/slimff/ffmpeg*)
+          echo "VRG_FFMPEG=$F" >> "$GITHUB_ENV"
+          echo "$PWD/slimff" >> "$GITHUB_PATH"   # tests run the app's conversions with it
       - name: Tests
         run: python -m pytest -q
         env:
@@ -47,6 +86,30 @@ jobs:
           cat media_downloader/__init__.py
       - name: Build
         run: python build.py
+      - name: Check the packaged app
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+          VRG_MUTE: "1"
+          VRG_ALLOW_ADMIN: "1"
+          VRG_SELFTEST: ${{ github.workspace }}/selftest.json
+        run: |
+          rm -rf slimff   # the packaged app must use its own bundled tools
+          case "${{ runner.os }}" in
+            Windows) EXE=dist/VeryRareGrabber/VeryRareGrabber.exe;;
+            macOS) EXE=dist/VeryRareGrabber.app/Contents/MacOS/VeryRareGrabber;;
+            *) EXE=dist/VeryRareGrabber/VeryRareGrabber;;
+          esac
+          "$EXE" &
+          for i in $(seq 1 90); do [ -f selftest.json ] && break; sleep 1; done
+          cat selftest.json
+          python - <<'PY'
+          import json
+          r = json.load(open("selftest.json"))
+          ok = (r["window"] is True and r["yt_dlp"] is True and r["https"] is True
+                and r["deno_ok"] is True and all(r["encoders"].values()))
+          raise SystemExit(0 if ok else "packaged app self-test failed")
+          PY
       - name: Build number file
         shell: bash
         run: |

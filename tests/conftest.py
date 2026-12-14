@@ -10,13 +10,18 @@ import pytest
 from media_downloader.core import find_ffmpeg
 
 FFMPEG = find_ffmpeg()
+try:  # the test clip needs an H.264 encoder; the app's own (slim) ffmpeg has none
+    import imageio_ffmpeg
+    CLIP_FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:  # noqa: BLE001
+    CLIP_FFMPEG = FFMPEG
 
 
 @pytest.fixture(scope="session")
 def server(tmp_path_factory):
     d = tmp_path_factory.mktemp("srv")
     src = d / "clip.mp4"
-    subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+    subprocess.run([CLIP_FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
                     "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=4",
                     "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-movflags", "+faststart",
