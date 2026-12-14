@@ -1,12 +1,16 @@
-name: Build desktop apps
+name: Build and release
+
+# Every push to main builds Windows, macOS and Linux. If the version in
+# media_downloader/__init__.py has no GitHub release yet, a release "vX.Y.Z" is
+# created with the three zips, and every installed app sees it on Update.
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
-  contents: write   # lets the workflow attach the builds to the GitHub release
+  contents: write   # lets the workflow create the release
 
 jobs:
   build:
@@ -20,10 +24,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Stamp version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: echo "__version__ = \"${GITHUB_REF_NAME#v}\"" > media_downloader/__init__.py
       - name: Install deps
         run: python -m pip install -r requirements-build.txt
       - name: Tests
@@ -36,8 +36,29 @@ jobs:
         with:
           name: VeryRareGrabber-${{ runner.os }}
           path: dist/*.zip
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: v
+        run: |
+          VER=$(python3 -c "import re;print(re.search(r'\"(.+?)\"', open('media_downloader/__init__.py').read())[1])")
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: steps.v.outputs.new == 'true'
         with:
-          files: dist/*.zip
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        if: steps.v.outputs.new == 'true'
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          name: Very Rare Grabber ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: out/*.zip

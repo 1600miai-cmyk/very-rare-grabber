@@ -90,9 +90,9 @@ downloads it, swaps it in and restarts the app. Your downloads and settings are 
 
 The repo must be **public** (the app checks without logging in).
 
-**Publishing a new version:** set the new number in `media_downloader/__init__.py`, commit, then push a tag
-with the same number, e.g. `git tag v1.0.1 && git push origin v1.0.1`. GitHub Actions builds Windows,
-macOS and Linux and attaches the zips to the release; every installed app then sees it on **Update**.
+**Publishing a new version:** change the number in `media_downloader/__init__.py` (e.g. `"1.0.1"`) and push
+to `main`. GitHub Actions tests and builds Windows, macOS and Linux, then creates the release `v1.0.1` with the
+three zips; every installed app then sees it on **Update**.
 
 ## Troubleshooting
 
