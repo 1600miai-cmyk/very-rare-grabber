@@ -111,9 +111,9 @@ def test_kit_running_then_done(server, tmp_path):
     assert "already" in w.name_label.text().lower()
     assert len(w.queue) == 0
     _wait(app, lambda: not w.busy)
-    assert w.name_label.text().startswith("Saved"), w.name_label.text()
+    assert w.name_label.text() == "COMPLETED !", w.name_label.text()
     assert w.name_label.property("state") == "done"
-    assert w.percent_label.text() == "100%"
+    assert w.percent_label.text() == "" and w.size_label.text() == ""
     assert w.bar.value() == 100
     assert int(w.settings.value("stats/count", 0)) == 1
     _done(w, app)
@@ -171,7 +171,7 @@ def test_kit_display_shows_thumbnail_only_while_downloading(server, tmp_path):
     w.download_btn.click()
     _wait(app, lambda: not w.busy)
     _wait(app, lambda: False, 0.5)
-    assert w.name_label.text().startswith("Saved")
+    assert w.name_label.text() == "COMPLETED !"
     assert w.canvas.video is None
     _done(w, app)
 
@@ -233,4 +233,20 @@ def test_kit_update_button(monkeypatch):
     _wait(app, lambda: w.update_btn.isEnabled(), 5)
     assert w.name_label.text() == "No internet connection"
     assert w.name_label.property("state") == "error"
+    _done(w, app)
+
+
+def test_download_sound(monkeypatch):
+    from media_downloader import sound
+    assert os.path.isfile(os.path.join(sound.HERE, "download.wav"))
+    calls = []
+    monkeypatch.setattr(sound, "play", lambda name: calls.append(name))
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.url_edit.setText("")
+    w.download_btn.click()                 # refused: no sound
+    assert calls == []
+    w.url_edit.setText("http://127.0.0.1:9/nothing")
+    w.download_btn.click()
+    assert calls == ["download"]
     _done(w, app)
