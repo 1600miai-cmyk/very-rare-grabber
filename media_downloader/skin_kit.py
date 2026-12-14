@@ -1141,6 +1141,8 @@ class KitWindow(MainWindow):
         if ok:
             self.bar.setValue(100)
             try:
+                import stat
+                os.chmod(info, os.stat(info).st_mode | stat.S_IWRITE)   # never leave it read-only
                 nbytes = os.path.getsize(info)
             except OSError:
                 nbytes = 0

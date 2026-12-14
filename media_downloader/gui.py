@@ -535,6 +535,9 @@ def ui_scale() -> float:
 
 
 def main():
+    from .elevation import drop_admin_or_continue
+    if drop_admin_or_continue():        # started as admin: reopen as the normal user
+        return
     # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
     if (not any(a in sys.argv for a in OTHER_SKINS) and "--big" not in sys.argv
             and "QT_SCALE_FACTOR" not in os.environ):
