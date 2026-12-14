@@ -523,7 +523,7 @@ def crt_cursor_image(img, unit: int = 1):
     return out
 
 
-KIT_SCALE = 0.5   # the default design shows at half its drawn size: small, like a tamagotchi
+KIT_SCALE = 0.65  # the default design shows at 65% of its drawn size: small, like a tamagotchi
 OTHER_SKINS = ("--classic", "--kitty", "--chrome", "--aero", "--y2k", "--cartoon", "--wig")
 
 

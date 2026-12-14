@@ -23,7 +23,7 @@ It wears Tom's own design (from his design kit): a glossy turquoise round head w
 (light scanlines and glow) that holds every control, set in the Departure Mono bitmap font (OFL, bundled). There's no window frame or background, just the head on your desktop.
 
 - On launch nothing shows until everything is loaded; then the head pops in with a little bounce and its screen
-  switches on like an old CRT. Closing it puffs up, bounces and shrinks away. While a download runs the screen says "miku is eating, wait a little" (with a little disc sound when it starts), then "COMPLETED !". Minimizing shrinks it away with the same bounce.
+  switches on like an old CRT. Closing it puffs up, bounces and shrinks away. While a download runs the screen says "miku is eating, wait a little" (with a little disc sound when it starts), then "COMPLETED !".
 - Drag it by the hair or the lower rim. The two top buttons minimize and close (closing during a download asks first).
 - The left side buttons open the **queue** (top: everything you've grabbed this session, double-click a finished
   one to show the file) and **stats** (bottom: this session and all-time totals).
@@ -35,7 +35,7 @@ It wears Tom's own design (from his design kit): a glossy turquoise round head w
 
 The kit's artwork lives in `media_downloader/kit/` (rebuild it with `python tools/make_kit_assets.py <kit folder>`).
 
-Size: the head shows at half size (tamagotchi-style); `python main.py --big` shows it full size.
+Size: the head shows at 65% size (tamagotchi-style); `python main.py --big` shows it full size.
 
 Other looks: `python main.py --wig` (3D chrome twin tails), `--cartoon` (flat cartoon), `--y2k` (3D teal chrome), `--aero` (Frutiger Aero glass), `--chrome` (liquid-chrome head), `--kitty` (the silver cat-eared skin) or `--classic` (a normal window).
 
