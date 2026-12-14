@@ -488,6 +488,11 @@ class CRTOverlay(QWidget):
         self.setGeometry(box)
         self._path = SCREEN.translated(-box.x(), -box.y())
         self._cache: QPixmap | None = None
+        self.pink = 0.0             # 0..1: the whole display turns pink while downloading
+
+    def set_pink(self, v: float):
+        self.pink = float(v)
+        self.update()
 
     def _render(self, dpr: float) -> QPixmap:
         pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -537,6 +542,15 @@ class CRTOverlay(QWidget):
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
             self._cache = self._render(dpr)
         p = QPainter(self)
+        if self.pink > 0.005:
+            k = self.pink
+            p.setRenderHint(QPainter.Antialiasing)
+            # lift the dark tube to a deep pink, then tint everything on it (text, pills, bar)
+            p.setCompositionMode(QPainter.CompositionMode_Screen)
+            p.fillPath(self._path, QColor(round(70 * k), round(8 * k), round(42 * k)))
+            p.setCompositionMode(QPainter.CompositionMode_Multiply)
+            p.fillPath(self._path, mix(QColor(255, 255, 255), QColor(255, 150, 205), k))
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.drawPixmap(0, 0, self._cache)
         p.end()
 
@@ -952,6 +966,7 @@ class KitWindow(MainWindow):
         from .sound import play
         play("download")                # Tom's disc sound (50% volume, fades out)
         self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
+        self._mouth_to(1.0, 350)        # and the whole display with it
         super()._add_job()
 
     def _pump(self):
@@ -1007,6 +1022,7 @@ class KitWindow(MainWindow):
         super()._on_finished(row, ok, info)
         if not self.busy and not self.queue:
             self.download_btn.release_pink()
+            self._mouth_to(0.0, 900)
 
     def _cancel(self):
         super()._cancel()
@@ -1046,6 +1062,19 @@ class KitWindow(MainWindow):
         self.previewer.stop()
         self._frame_timer.stop()
         super().closeEvent(ev)
+
+    def _mouth_to(self, target: float, ms: int):
+        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+        if not hasattr(self, "_mouth_anim"):
+            self._mouth_anim = QVariantAnimation(self)
+            self._mouth_anim.setEasingCurve(QEasingCurve.InOutSine)
+            self._mouth_anim.valueChanged.connect(self.crt.set_pink)
+        a = self._mouth_anim
+        a.stop()
+        a.setDuration(ms)
+        a.setStartValue(self.crt.pink)
+        a.setEndValue(float(target))
+        a.start()
 
     def _finish_close(self):
         self._goodbye = None

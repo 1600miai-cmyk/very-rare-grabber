@@ -264,8 +264,9 @@ def test_kit_download_button_pink(server, tmp_path):
     b.click()
     assert b._held
     _wait(app, lambda: b._pink > 0.99, 2)
+    _wait(app, lambda: w.crt.pink > 0.99 or not w.busy, 2)
     _wait(app, lambda: not w.busy)
     assert not b._held
-    _wait(app, lambda: b._pink < 0.01, 3)          # faded back to blue
-    assert b._pink < 0.01
+    _wait(app, lambda: b._pink < 0.01 and w.crt.pink < 0.01, 3)   # faded back to blue
+    assert b._pink < 0.01 and w.crt.pink < 0.01
     _done(w, app)
