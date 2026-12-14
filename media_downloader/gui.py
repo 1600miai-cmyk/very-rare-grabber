@@ -287,7 +287,13 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Uninstall failed", str(e))
             self._uninstalling = False
             return
-        QApplication.quit()
+        # close (kit skin plays its goodbye), then make sure the process really ends so the
+        # removal script can delete the files (a stuck thread must not keep it alive)
+        for w in QApplication.topLevelWidgets():
+            if w is not self:
+                w.hide()
+        self.close()
+        QTimer.singleShot(1500, lambda: os._exit(0))
 
     def closeEvent(self, ev):
         if not getattr(self, "_uninstalling", False):
