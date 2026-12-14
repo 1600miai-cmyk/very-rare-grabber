@@ -1,8 +1,8 @@
 name: Build and release
 
-# Every push to main builds Windows, macOS and Linux and publishes them on the GitHub
-# release named after the version in media_downloader/__init__.py ("vX.Y.Z"), creating
-# it if needed. Bump the version to make installed apps offer the update.
+# Every push to main builds Windows, macOS and Linux; each one uploads its files to the
+# GitHub release named after the version in media_downloader/__init__.py ("vX.Y.Z") as
+# soon as it is built. Bump the version to make installed apps offer the update.
 
 on:
   workflow_dispatch:
@@ -10,8 +10,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: release
-  cancel-in-progress: false  # let a build finish; only the newest waiting push runs next
+  group: release-${{ github.ref }}
+  cancel-in-progress: true   # the newest push wins; each OS publishes as soon as it's built
 
 permissions:
   contents: write   # lets the workflow create the release
@@ -60,24 +60,12 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/*.dmg
-
-  release:
-    # runs even if one OS failed or had no machine free (macOS runners are sometimes busy):
-    # whatever got built is published, and a later push adds the missing files.
-    needs: build
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+      # each OS publishes its own files as soon as it is built, so a slow or busy macOS
+      # runner never holds back the Windows installer
       - name: Read version
         id: v
-        run: |
-          VER=$(python3 -c "import re;print(re.search(r'\"(.+?)\"', open('media_downloader/__init__.py').read())[1])")
-          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
+        shell: bash
+        run: echo "tag=v$(python -c 'import media_downloader as m; print(m.__version__)')" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.v.outputs.tag }}
@@ -86,6 +74,7 @@ jobs:
           make_latest: true
           fail_on_unmatched_files: false
           files: |
-            out/*.zip
-            out/*.exe
-            out/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.dmg
+
