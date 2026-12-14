@@ -52,6 +52,10 @@ for asset in ("icon.png", "cursor.png"):
     path = os.path.join(ROOT, "media_downloader", asset)
     if os.path.exists(path):
         args += ["--add-data", f"{path}{sep}media_downloader"]
+# the app's icon (exe / .app / taskbar)
+_icon = os.path.join(ROOT, "media_downloader", "icon.icns" if sys.platform == "darwin" else "icon.ico")
+if os.path.exists(_icon) and sys.platform in ("win32", "darwin"):
+    args += ["--icon", _icon]
 if sys.platform == "darwin":
     args += ["--osx-bundle-identifier", "local.veryraregrabber"]
 

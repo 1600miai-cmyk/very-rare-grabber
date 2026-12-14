@@ -21,6 +21,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\VeryRareGrabber.exe
+SetupIconFile=..\media_downloader\icon.ico
 CloseApplications=yes
 
 [Tasks]
