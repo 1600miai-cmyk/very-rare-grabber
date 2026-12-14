@@ -77,7 +77,18 @@ jobs:
           echo "VRG_FFMPEG=$F" >> "$GITHUB_ENV"
           echo "$D" >> "$GITHUB_PATH"   # tests run the app's conversions with it
       - name: Tests
-        run: python -m pytest -q -rfE --tb=short
+        shell: bash
+        run: |
+          set +e
+          python -m pytest -q -rfE --tb=short --junitxml=report.xml
+          c=$?
+          if [ $c -ne 0 ]; then python -c "
+          import xml.etree.ElementTree as E
+          for tc in E.parse('report.xml').iter('testcase'):
+              for f in list(tc.iter('failure')) + list(tc.iter('error')):
+                  print('FAILED', tc.get('classname'), tc.get('name')); print((f.text or f.get('message') or '')[-3000:])
+          "; fi
+          exit $c
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONUTF8: "1"
