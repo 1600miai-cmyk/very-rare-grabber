@@ -9,6 +9,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: release
+  cancel-in-progress: true   # a newer push replaces an older build
+
 permissions:
   contents: write   # lets the workflow create the release
 
