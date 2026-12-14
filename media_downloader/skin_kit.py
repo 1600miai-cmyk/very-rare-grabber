@@ -112,6 +112,7 @@ def screen_path() -> QPainterPath:
 
 
 SCREEN = screen_path()
+DONE = "COMPLETED !"
 EATING = "miku is eating, wait a little"   # status line while a download runs (Tom's wording)
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
@@ -560,7 +561,7 @@ class KitWindow(MainWindow):
             return b
 
         # ---- shell buttons
-        self.min_btn = art("minimize", "Minimize", self.showMinimized, "round")
+        self.min_btn = art("minimize", "Minimize", self._minimize, "round")
         self.close_btn = art("close", "Close", self.close, "round")
         self.queue_btn = art("queue", "Queue", self._show_queue, "round")
         self.stats_btn = art("stats", "Stats", self._show_stats, "round")
@@ -789,6 +790,8 @@ class KitWindow(MainWindow):
         if any(u in active for u in urls):
             return self._url_error("Already downloading that")
         self._clear_url_error()
+        from .sound import play
+        play("download")                # Tom's disc sound (50% volume, fades out)
         super()._add_job()
 
     def _pump(self):
@@ -830,8 +833,7 @@ class KitWindow(MainWindow):
             except OSError:
                 nbytes = 0
             self._bump_stats(nbytes)
-            self._set_status(f"Saved: {os.path.basename(info)}", "100%",
-                             f"{nbytes / 1e6:.1f} MB" if nbytes else "", "", state="done", tip=info)
+            self._set_status(DONE, state="done", tip=info)
         elif info == "Cancelled":
             self.bar.setValue(0)
             self._set_status("Cancelled", state="idle")
@@ -882,6 +884,30 @@ class KitWindow(MainWindow):
         self.previewer.stop()
         self._frame_timer.stop()
         super().closeEvent(ev)
+
+    # ---- minimize: shrink away with the close bounce, pop back in on restore ------
+    def _minimize(self):
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() == "offscreen" or getattr(self, "_goodbye", None):
+            return self.showMinimized()
+
+        def gone():
+            self._goodbye = None
+            self._pop_on_restore = True
+            self.showMinimized()
+        self._goodbye = Goodbye(self, gone)
+
+    def changeEvent(self, ev):
+        from PySide6.QtCore import QEvent
+        super().changeEvent(ev)
+        if (ev.type() == QEvent.WindowStateChange and getattr(self, "_pop_on_restore", False)
+                and not (self.windowState() & Qt.WindowMinimized)):
+            self._pop_on_restore = False
+            QTimer.singleShot(0, self._pop_in)
+
+    def _pop_in(self):
+        shot = self.grab()
+        self._hello = Hello(self, self.show, shot)      # hides the window, pops the snapshot in
 
     def _finish_close(self):
         self._goodbye = None

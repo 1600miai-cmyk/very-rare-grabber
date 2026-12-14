@@ -1,6 +1,7 @@
 import functools
 import http.server
 import os
+os.environ.setdefault("VRG_MUTE", "1")
 import subprocess
 import threading
 
