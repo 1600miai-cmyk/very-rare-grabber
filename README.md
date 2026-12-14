@@ -1,5 +1,20 @@
 # Very Rare Grabber
 
+## ⬇ Download
+
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-1fb7b0?style=for-the-badge&logo=windows)](https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-Setup.exe)
+[![Download for macOS](https://img.shields.io/badge/Download-macOS-1fb7b0?style=for-the-badge&logo=apple)](https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-macos.dmg)
+[![Download for Linux](https://img.shields.io/badge/Download-Linux-1fb7b0?style=for-the-badge&logo=linux)](https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-linux.zip)
+
+- **Windows:** run `VeryRareGrabber-Setup.exe`, click Install. It adds a Start menu entry (and a desktop
+  shortcut if you tick it). No admin rights needed. If Windows SmartScreen shows a blue box, click
+  **More info → Run anyway** (the app isn't code-signed).
+- **macOS:** open the `.dmg`, drag the app onto **Applications**. The first time, right-click the app →
+  **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+- **Linux:** unzip and run `VeryRareGrabber/VeryRareGrabber`.
+
+Later, the **Update** button in the app gets new versions by itself.
+
 A small desktop app: paste a YouTube or X/Twitter link, pick a format and quality, and click **Download**.
 
 ![screenshot](screenshot.png)
