@@ -1,6 +1,6 @@
 """Turn Tom's design kit (shell.svg + assets/) into the files the app ships.
 
-    python tools/make_kit_assets.py /path/to/Miku-Claude-Kit
+    python tools/make_kit_assets.py /path/to/design-kit
 
 Writes media_downloader/kit/shell.png (transparent outside the head, blank screen,
 title + "Save to:" baked in) and copies the button crops. Run once; outputs are committed.

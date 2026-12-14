@@ -1,7 +1,7 @@
 """Second pass on kit/shell.png: restore the hair ties that the backdrop flood cut into,
 fill them solid, and give the whole silhouette a smooth anti-aliased edge.
 
-    python tools/smooth_shell.py /path/to/Miku-Claude-Kit   (needs numpy + scipy)
+    python tools/smooth_shell.py /path/to/design-kit   (needs numpy + scipy)
 """
 import base64
 import os
