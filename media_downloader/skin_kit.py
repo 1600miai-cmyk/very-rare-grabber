@@ -203,7 +203,7 @@ class ArtButton(HoverGrow, QAbstractButton):
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFocusPolicy(Qt.TabFocus)
+        self.setFocusPolicy(Qt.NoFocus)          # no pink focus ring on the shell buttons
         self.setAttribute(Qt.WA_Hover)
 
     def sizeHint(self):
@@ -267,10 +267,6 @@ class ArtButton(HoverGrow, QAbstractButton):
             p.fillPath(shape, QColor(0, 0, 0, 60))
         else:
             self._paint_shine(p, shape)
-        if self.hasFocus():
-            p.setPen(QColor(PINK))
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(shape)
         p.end()
 
 
@@ -325,12 +321,18 @@ class PixelButton(HoverGrow, QAbstractButton):
             p.setFont(self.font())
             p.setPen(ink)
             p.drawText(self.rect().adjusted(0, 1, 0, 1), Qt.AlignCenter, self.text())
-        if self.hasFocus():
+        if self.hasFocus() and self.focusReason_keyboard:      # only when reached with Tab
             p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor(PINK), 2))
+            p.setPen(QPen(QColor(255, 255, 255, 120), 1))
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r, rad, rad)
+            p.drawRoundedRect(r.adjusted(2, 2, -2, -2), rad - 2, rad - 2)
         p.end()
+
+    focusReason_keyboard = False
+
+    def focusInEvent(self, ev):
+        self.focusReason_keyboard = ev.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+        super().focusInEvent(ev)
 
 
 class SegmentBar(QWidget):
