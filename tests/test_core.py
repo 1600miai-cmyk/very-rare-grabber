@@ -1,3 +1,4 @@
+import sys
 """Offline tests: option building + full download/convert pipeline against a local HTTP server."""
 import functools
 import http.server
@@ -80,6 +81,7 @@ def test_cancel(server, tmp_path):
     assert os.listdir(tmp_path) == []
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="CI Windows runners run as admin")
 def test_not_elevated_off_windows():
     from media_downloader.elevation import drop_admin_or_continue, is_elevated
     assert not is_elevated() and not drop_admin_or_continue()
