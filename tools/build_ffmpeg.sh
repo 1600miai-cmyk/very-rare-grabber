@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Slim ffmpeg for the packaged app (used by the build workflow, on Ubuntu).
+#
+# The ffmpeg that imageio-ffmpeg ships has ~70 extra libraries (x265, AV1 encoders,
+# OpenCL, subtitles, ...) the app never uses: ~105 MB. This one keeps ALL of FFmpeg's own
+# formats, codecs, filters and protocols and adds only what the app's formats need:
+# LAME (MP3), Opus + libvpx (WebM), and the system TLS for https (thumbnail fallback).
+# Result: ~25 MB, same features for the app.
+#
+#   tools/build_ffmpeg.sh windows OUTDIR   # cross-compiles ffmpeg.exe with mingw-w64
+#   tools/build_ffmpeg.sh linux   OUTDIR
+set -euo pipefail
+TARGET=$1
+OUT=$(realpath -m "$2")
+mkdir -p "$OUT"
+FF=7.1.1 OPUS=1.5.2 VPX=1.15.0 LAME=3.100
+W=$(mktemp -d)
+P=$W/prefix
+J=$(nproc)
+cd "$W"
+# get URL DIR: unpack a source tarball (or $SRC/<file name> when given, for offline tests)
+get() {
+  local f=${1##*/}
+  if [ -n "${SRC:-}" ] && ls "$SRC"/*"$3"* >/dev/null 2>&1; then f=$(ls "$SRC"/*"$3"* | head -1); else
+    curl -fsSL --retry 4 -o "$f" "$1"; fi
+  mkdir -p "$2" && tar xf "$f" -C "$2" --strip-components=1
+}
+get "https://ffmpeg.org/releases/ffmpeg-$FF.tar.xz" ffmpeg "ffmpeg_$FF"
+get "https://downloads.xiph.org/releases/opus/opus-$OPUS.tar.gz" opus "opus_$OPUS"
+get "https://github.com/webmproject/libvpx/archive/refs/tags/v$VPX.tar.gz" libvpx "libvpx_$VPX"
+get "https://downloads.sourceforge.net/project/lame/lame/$LAME/lame-$LAME.tar.gz" lame "lame-$LAME"
+
+if [ "$TARGET" = windows ]; then
+  H=x86_64-w64-mingw32
+  HOST=(--host=$H)
+  VPXT=x86_64-win64-gcc; export CROSS=$H-
+  FFX=(--cross-prefix=$H- --target-os=mingw32 --arch=x86_64 --enable-w32threads
+       --enable-schannel --extra-ldflags="-static -L$P/lib")
+  EXE=ffmpeg.exe
+else
+  HOST=()
+  VPXT=x86_64-linux-gcc
+  FFX=(--enable-pthreads --enable-openssl --enable-version3 --extra-ldflags="-L$P/lib")
+  EXE=ffmpeg
+fi
+export PKG_CONFIG_PATH=$P/lib/pkgconfig PKG_CONFIG_LIBDIR=$P/lib/pkgconfig
+
+(cd lame && ./configure "${HOST[@]}" --prefix=$P --enable-static --disable-shared \
+   --disable-frontend --disable-decoder --disable-gtktest -q && make -j$J -s && make install -s)
+(cd opus && ./configure "${HOST[@]}" --prefix=$P --enable-static --disable-shared \
+   --disable-doc --disable-extra-programs -q && make -j$J -s && make install -s)
+(cd libvpx && ./configure --target=$VPXT --prefix=$P --enable-static --disable-shared \
+   --disable-examples --disable-tools --disable-docs --disable-unit-tests --enable-vp9-highbitdepth \
+   >/dev/null && make -j$J -s && make install -s)
+unset CROSS
+
+cd ffmpeg
+./configure --prefix=$P --pkg-config=pkg-config --pkg-config-flags=--static \
+  --extra-cflags="-I$P/include" "${FFX[@]}" --extra-libs="-lm" \
+  --disable-autodetect --enable-zlib \
+  --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
+  --enable-libmp3lame --enable-libopus --enable-libvpx \
+  --enable-static --disable-shared
+make -j$J
+make install
+cp "$P/bin/$EXE" "$OUT/$EXE"
+ls -la "$OUT/$EXE"

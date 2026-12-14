@@ -586,4 +586,39 @@ def main():
         w = launch(app, KitWindow)
     else:
         w.show()
+    if os.environ.get("VRG_SELFTEST"):  # CI: check the packaged app, then quit
+        QTimer.singleShot(1500, lambda: _selftest(w, os.environ["VRG_SELFTEST"]))
     sys.exit(app.exec())
+
+
+def _selftest(win, out_path: str):
+    """Used by the build workflow on the packaged app: the window drew, and the bundled
+    tools run with everything the formats need. Writes a JSON report and exits."""
+    import json
+    report = {"window": bool(win.isVisible() and not win.grab().isNull())}
+    try:
+        import yt_dlp  # noqa: F401
+        report["yt_dlp"] = True
+    except Exception as e:  # noqa: BLE001
+        report["yt_dlp"] = repr(e)
+    flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    ff, dn = find_ffmpeg(), find_deno()
+    report["ffmpeg"], report["deno"] = ff, dn
+    try:
+        enc = subprocess.run([ff, "-hide_banner", "-encoders"], capture_output=True, text=True,
+                             timeout=30, **flags).stdout
+        report["encoders"] = {e: (f" {e} " in enc) for e in
+                              ("libmp3lame", "aac", "libopus", "libvpx-vp9", "gif", "pcm_s16le")}
+        prot = subprocess.run([ff, "-hide_banner", "-protocols"], capture_output=True, text=True,
+                              timeout=30, **flags).stdout
+        report["https"] = "https" in prot.split()
+    except Exception as e:  # noqa: BLE001
+        report["encoders"] = repr(e)
+    try:
+        report["deno_ok"] = subprocess.run([dn, "--version"], capture_output=True, timeout=60,
+                                           **flags).returncode == 0
+    except Exception as e:  # noqa: BLE001
+        report["deno_ok"] = repr(e)
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=1)
+    os._exit(0)
