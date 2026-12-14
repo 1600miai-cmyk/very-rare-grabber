@@ -29,7 +29,7 @@ def _zip(files: dict[str, str], top: str) -> bytes:
 def gh(monkeypatch):
     """A fake GitHub API + download host on localhost."""
     state = {"tag": "v9.9.9", "zip": _zip({"main.py": "print('new')\n",
-                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123")}
+                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123"), "build": 42}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -41,7 +41,11 @@ def gh(monkeypatch):
                 body = json.dumps({"tag_name": state["tag"], "body": "notes",
                                    "zipball_url": f"{base}/src.zip",
                                    "assets": [{"name": f"VeryRareGrabber-{updater.platform_tag()}.zip",
-                                               "browser_download_url": f"{base}/app.zip", "size": 1}]}).encode()
+                                               "browser_download_url": f"{base}/app.zip", "size": 1},
+                                              {"name": f"build-{updater.platform_tag()}.txt",
+                                               "browser_download_url": f"{base}/build.txt"}]}).encode()
+            elif self.path == "/build.txt":
+                body = str(state["build"]).encode()
             elif self.path == "/src.zip":
                 body = state["zip"]
             else:
@@ -115,3 +119,14 @@ def test_frozen_swap_script(tmp_path):
         time.sleep(0.1)
     assert (tmp_path / "ran").read_text().strip() == "new"
     assert not new.exists() and not (tmp_path / "VeryRareGrabber.old").exists()
+
+
+def test_same_version_newer_build(gh, monkeypatch):
+    """Every push re-publishes v1.0.0: a built app still sees the newer build."""
+    gh["tag"] = "v1.0.0"
+    monkeypatch.setattr(updater, "frozen", lambda: True)
+    info = updater.check("1.0.0", build=41)
+    assert info and info["build"] == 42 and info["url"].endswith("/app.zip")
+    assert "build 42" in info["label"]
+    assert updater.check("1.0.0", build=42) is None
+    assert updater.check("1.0.0", build=0) is None      # not a release build: never nags

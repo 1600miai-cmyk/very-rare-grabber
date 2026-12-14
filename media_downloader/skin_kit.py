@@ -1342,14 +1342,14 @@ class KitWindow(MainWindow):
         self._run_bg(updater.check, self._on_update_checked)
 
     def _on_update_checked(self, info, err):
-        from . import __version__
+        from .updater import current_label as updater_label
         self.update_btn.setEnabled(True)
         if err:
             return self._set_status(str(err), state="error")
         if not info:
-            return self._set_status(f"Up to date (v{__version__})", state="idle")
+            return self._set_status(f"Up to date ({updater_label()})", state="idle")
         d, lay = self._popup("Update")
-        msg = QLabel(f"v{info['version']} is out\n(you have v{__version__})")
+        msg = QLabel(f"A new version is out\n({info['label']}, you have {updater_label()})")
         msg.setAlignment(Qt.AlignCenter)
         lay.addWidget(msg)
         row = QHBoxLayout()
@@ -1370,7 +1370,7 @@ class KitWindow(MainWindow):
         from . import updater
         self.update_btn.setEnabled(False)
         self.download_btn.setEnabled(False)
-        self._set_status(f"Getting v{info['version']}", state="")
+        self._set_status(f"Getting {info['label']}", state="")
         self.bar.setValue(0)
         prog = {"done": 0, "total": 0}
 
@@ -1403,7 +1403,10 @@ class KitWindow(MainWindow):
                 self.download_btn.setEnabled(True)
                 return self._set_status(str(e).splitlines()[0], state="error")
             self._set_status("Updated! Restarting", state="idle")
+            self._uninstalling = True          # no settings save / close questions
             QTimer.singleShot(400, self.close)
+            # the swap script waits for this process: make sure it really ends
+            QTimer.singleShot(2500, lambda: os._exit(0))
 
         self._run_bg(fetch, fetched)
 

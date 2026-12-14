@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import __version__
+from . import __build__, __version__
 from .uninstall import APP_EXE, install_root, looks_like_install
 
 # GitHub "owner/name" the app updates from. VRG_REPO overrides it (handy for testing).
@@ -71,8 +71,29 @@ def _get(url: str, accept: str = "application/vnd.github+json", timeout: float =
     return urllib.request.urlopen(req, timeout=timeout, context=_context())
 
 
-def check(current: str = __version__) -> dict | None:
-    """Return info about a newer release, or None if this copy is up to date."""
+def current_label(version: str = __version__, build: int = __build__) -> str:
+    return f"v{version}" + (f" build {build}" if build else "")
+
+
+def _remote_build(rel: dict) -> int:
+    """Build number of this OS's files in the release (CI uploads build-<os>.txt)."""
+    a = next((a for a in rel.get("assets", []) if a.get("name") == f"build-{platform_tag()}.txt"), None)
+    if not a:
+        return 0
+    try:
+        with _get(a["browser_download_url"], accept="application/octet-stream") as r:
+            return int(r.read(32).decode("ascii", "ignore").strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def check(current: str = __version__, build: int | None = None) -> dict | None:
+    """Return info about a newer release, or None if this copy is up to date.
+
+    Newer = a higher version tag, or (built app) the same tag rebuilt with a higher
+    build number, since every push to main re-publishes the current version.
+    """
+    build = __build__ if build is None else build
     if not configured():
         raise UpdateError("Updates aren't set up yet")
     try:
@@ -81,11 +102,19 @@ def check(current: str = __version__) -> dict | None:
     except urllib.error.HTTPError as e:
         if e.code == 404:
             raise UpdateError("No release online yet") from None
+        if e.code == 403:
+            raise UpdateError("GitHub is busy, try again later") from None
         raise UpdateError(f"GitHub said {e.code}") from None
     except OSError:
         raise UpdateError("No internet connection") from None
     tag = rel.get("tag_name", "")
-    if parse_version(tag) <= parse_version(current):
+    newer_tag = parse_version(tag) > parse_version(current)
+    remote_build = 0
+    if frozen() and not newer_tag:
+        remote_build = _remote_build(rel)
+        if not (build and remote_build > build):
+            return None
+    elif not newer_tag:
         return None
     want = f"{APP_EXE}-{platform_tag()}.zip"
     asset = next((a for a in rel.get("assets", []) if a.get("name") == want), None)
@@ -95,7 +124,9 @@ def check(current: str = __version__) -> dict | None:
         url, size = asset["browser_download_url"], asset.get("size", 0)
     else:
         url, size = rel.get("zipball_url"), 0
-    return {"version": tag.lstrip("v"), "tag": tag, "url": url, "size": size,
+    version = tag.lstrip("v")
+    return {"version": version, "tag": tag, "url": url, "size": size, "build": remote_build,
+            "label": current_label(version, remote_build),
             "notes": (rel.get("body") or "").strip()}
 
 
@@ -198,24 +229,35 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
     if os.name == "nt":
         exe = os.path.join(root, APP_EXE + ".exe")
         script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.bat")
-        with open(script, "w", encoding="utf-8") as f:
+        sys32 = r"%SystemRoot%\System32"
+        ping = f"{sys32}\\PING.EXE -n 2 127.0.0.1 >nul"
+        with open(script, "w", encoding="mbcs", errors="replace") as f:
             f.write(
                 "@echo off\r\n"
                 ":wait\r\n"
-                f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && '
-                "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
+                f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
+                f"&& ({ping} & goto wait)\r\n"
+                f"{ping}\r\n"
                 f'if exist "{old}" rmdir /s /q "{old}"\r\n'
+                "set n=0\r\n"
                 ":move\r\n"
-                f'move "{root}" "{old}" >nul 2>&1 || (timeout /t 1 /nobreak >nul & goto move)\r\n'
+                f'move "{root}" "{old}" >nul 2>&1 && goto moved\r\n'
+                f'set /a n+=1\r\n'
+                f'if "!n!"=="30" (start "" "{exe}" & goto end)\r\n'
+                f"{ping} & goto move\r\n"
+                ":moved\r\n"
                 f'move "{new_root}" "{root}" >nul || move "{old}" "{root}" >nul\r\n'
                 # keep the Windows installer's uninstaller with the new files
                 f'copy /y "{old}\\unins*.*" "{root}\\" >nul 2>&1\r\n'
                 f'start "" "{exe}"\r\n'
                 f'rmdir /s /q "{old}"\r\n'
+                ":end\r\n"
                 'del "%~f0"\r\n'
             )
-        subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(),
-                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
+        subprocess.Popen(["cmd", "/v:on", "/c", script], cwd=tempfile.gettempdir(),
+                         creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         close_fds=True)
         return script
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"  # noqa: E731
     if root.endswith(".app"):
