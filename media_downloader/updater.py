@@ -208,6 +208,8 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
                 ":move\r\n"
                 f'move "{root}" "{old}" >nul 2>&1 || (timeout /t 1 /nobreak >nul & goto move)\r\n'
                 f'move "{new_root}" "{root}" >nul || move "{old}" "{root}" >nul\r\n'
+                # keep the Windows installer's uninstaller with the new files
+                f'copy /y "{old}\\unins*.*" "{root}\\" >nul 2>&1\r\n'
                 f'start "" "{exe}"\r\n'
                 f'rmdir /s /q "{old}"\r\n'
                 'del "%~f0"\r\n'

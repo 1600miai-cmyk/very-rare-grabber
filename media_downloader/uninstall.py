@@ -55,6 +55,8 @@ def schedule_removal(root: str, pid: int | None = None) -> str:
                 ":wait\r\n"
                 f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && '
                 "(timeout /t 1 /nobreak >nul & goto wait)\r\n"
+                # installed with the setup .exe: let its uninstaller also remove shortcuts
+                f'if exist "{root}\\unins000.exe" "{root}\\unins000.exe" /VERYSILENT /NORESTART\r\n'
                 f'rmdir /s /q "{root}"\r\n'
                 'del "%~f0"\r\n'
             )
