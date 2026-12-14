@@ -57,6 +57,7 @@ SCREEN_LAYOUT = {
     "cancel": (178, 474, 170, 30), "openFolder": (356, 474, 190, 30),
     "update": (222, 510, 130, 22),
     "secretClose": (126, 206, 30, 30),
+    "secretVolume": (162, 208, 124, 26),
     "uninstall": (360, 510, 140, 22),
 }
 PIXEL_FONT = "Departure Mono"     # a true bitmap face: 11 px grid, drawn without anti-aliasing
@@ -402,6 +403,83 @@ class PixelButton(HoverGrow, QAbstractButton):
     def focusInEvent(self, ev):
         self.focusReason_keyboard = ev.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
         super().focusInEvent(ev)
+
+
+class VolumeControl(QWidget):
+    """Small pixel speaker + segmented volume bar. Click the speaker to mute, click or drag
+    the bar to set the level. Emits changed(float 0..1)."""
+
+    from PySide6.QtCore import Signal
+    changed = Signal(float)
+    SEGS = 8
+
+    def __init__(self, value: float = 1.0, parent=None):
+        super().__init__(parent)
+        self.value = value
+        self._before_mute = value or 1.0
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("Volume")
+        self.setAttribute(Qt.WA_Hover)
+
+    def _bar(self) -> QRectF:
+        return QRectF(30, 6, self.width() - 38, self.height() - 12)
+
+    def set_value(self, v: float, emit: bool = True):
+        self.value = max(0.0, min(1.0, v))
+        if self.value > 0:
+            self._before_mute = self.value
+        self.update()
+        if emit:
+            self.changed.emit(self.value)
+
+    def _from_x(self, x: float):
+        b = self._bar()
+        self.set_value(round((x - b.left()) / b.width() * self.SEGS) / self.SEGS)
+
+    def mousePressEvent(self, ev):
+        x = ev.position().x()
+        if x < 28:
+            self.set_value(0.0 if self.value > 0 else self._before_mute)
+        else:
+            self._from_x(x)
+
+    def mouseMoveEvent(self, ev):
+        if ev.buttons() & Qt.LeftButton and ev.position().x() >= 28:
+            self._from_x(ev.position().x())
+
+    def wheelEvent(self, ev):
+        self.set_value(self.value + (1 if ev.angleDelta().y() > 0 else -1) / self.SEGS)
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        p.setPen(QColor(PHOS_LINE))
+        p.setBrush(QColor(1, 8, 22, 200))
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        ink = QColor(PHOS_HI if self.underMouse() else PHOS)
+        u = 2                                                   # one icon pixel
+        x0, y0 = 9, round(r.center().y()) - 5 * u // 2 - 1
+        for (x, y, w, h) in ((0, 2, 2, 2), (2, 1, 1, 4), (3, 0, 1, 6)):      # speaker
+            p.fillRect(x0 + x * u, y0 + y * u, w * u, h * u, ink)
+        if self.value <= 0:
+            for i in range(4):                                                 # muted: an x
+                p.fillRect(x0 + (5 + i) * u, y0 + (1 + i) * u, u, u, QColor(PINK))
+                p.fillRect(x0 + (8 - i) * u, y0 + (1 + i) * u, u, u, QColor(PINK))
+        else:
+            p.fillRect(x0 + 5 * u, y0 + 2 * u, u, 2 * u, ink)                  # sound waves
+            if self.value > 0.5:
+                p.fillRect(x0 + 7 * u, y0 + 1 * u, u, 4 * u, ink)
+        b = self._bar()
+        gap = 2
+        sw = (b.width() - gap * (self.SEGS - 1)) / self.SEGS
+        lit = round(self.value * self.SEGS)
+        for i in range(self.SEGS):
+            h = b.height() * (0.45 + 0.55 * (i + 1) / self.SEGS)            # rising steps
+            seg = QRectF(b.left() + i * (sw + gap), b.bottom() - h, sw, h)
+            p.fillRect(seg, QColor(CYAN) if i < lit else QColor(40, 70, 90))
+        p.end()
 
 
 class SegmentBar(QWidget):
@@ -866,6 +944,10 @@ class KitWindow(MainWindow):
         self._secret_x.setObjectName("secretClose")
         self._secret_x.clicked.connect(self._secret_stop)
         self._secret_x.hide()
+        self._secret_vol = place(VolumeControl(float(self.settings.value("secret/volume", 1.0))),
+                                 "secretVolume")
+        self._secret_vol.changed.connect(self._set_secret_volume)
+        self._secret_vol.hide()
         self._movie_timer = QTimer(self)
         self._movie_timer.setTimerType(Qt.PreciseTimer)
         self._movie_timer.timeout.connect(self._show_movie_frame)
@@ -1122,6 +1204,7 @@ class KitWindow(MainWindow):
             off.deleteLater()
             if self._secret_x.isVisible():
                 self._secret_x.raise_()
+                self._secret_vol.raise_()
         off = CRTPowerOn(self.canvas, reverse=True, done=dark)
         off.start()
 
@@ -1144,12 +1227,19 @@ class KitWindow(MainWindow):
             self._movie_frame = None
             self._secret_x.show()
             self._secret_x.raise_()
+            self._secret_vol.show()
+            self._secret_vol.raise_()
             box = SCREEN.boundingRect()
             self._player = MoviePlayer(movie_path(), self._post_movie_frame, self._post_movie_end,
-                                       max_w=round(box.width() * 1.5))
+                                       max_w=round(box.width() * 1.5), volume=self._secret_vol.value)
             self._player.start()
             self._movie_timer.start(15)
         self._switch_screen(show_movie)
+
+    def _set_secret_volume(self, v: float):
+        self.settings.setValue("secret/volume", v)
+        if getattr(self, "_player", None):
+            self._player.set_volume(v)
 
     def _post_movie_frame(self, w: int, h: int, data: bytes):     # player thread
         self._movie_frame = (w, h, data)
@@ -1175,6 +1265,7 @@ class KitWindow(MainWindow):
             self._player.stop()
             self._player = None
         self._secret_x.hide()
+        self._secret_vol.hide()
 
         def back():
             self.canvas.set_movie(None)

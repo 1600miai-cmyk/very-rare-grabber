@@ -20,6 +20,18 @@ def play(name: str) -> bool:
     return play_file(os.path.join(HERE, name + ".wav"), track=False)
 
 
+def set_win_volume(v: float):
+    """Windows: this app's own wave-out volume (live, affects sounds playing now)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        level = max(0, min(0xFFFF, round(v * 0xFFFF)))
+        ctypes.windll.winmm.waveOutSetVolume(0, level | (level << 16))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def stop():
     """Stop a sound started with play_file(track=True)."""
     global _proc
