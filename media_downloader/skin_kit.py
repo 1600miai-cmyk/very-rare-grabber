@@ -125,13 +125,80 @@ def kit_pixmap(name: str) -> QPixmap:
 # Widgets
 # --------------------------------------------------------------------------- #
 
-class ArtButton(QAbstractButton):
+class HoverGrow:
+    """Mixin: on hover the button eases up a little in size (about its centre) and picks up a
+    soft shine; it eases back on leave. Pure geometry + paint, no graphics effects."""
+
+    GROW = 0.06          # +6% at full hover
+    MS = 170
+
+    def _hover_init(self):
+        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+        self._base = None
+        self._amt = 0.0
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(self.MS)
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._hover_step)
+
+    def _hover_to(self, target: float):
+        if self._base is None:
+            self._base = QRectF(self.geometry())
+        self._anim.stop()
+        self._anim.setStartValue(float(self._amt))
+        self._anim.setEndValue(float(target))
+        self._anim.start()
+        if target > 0:
+            self.raise_()
+
+    def _hover_step(self, v):
+        self._amt = float(v)
+        b = self._base
+        k = 1 + self.GROW * self._amt
+        w, h = b.width() * k, b.height() * k
+        self.setGeometry(QRectF(b.center().x() - w / 2, b.center().y() - h / 2, w, h).toRect())
+        self.update()
+
+    def enterEvent(self, ev):
+        if self.isEnabled():
+            self._hover_to(1.0)
+        super().enterEvent(ev)
+
+    def leaveEvent(self, ev):
+        self._hover_to(0.0)
+        super().leaveEvent(ev)
+
+    def changeEvent(self, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.EnabledChange and not self.isEnabled() and self._amt:
+            self._hover_to(0.0)
+        super().changeEvent(ev)
+
+    def _paint_shine(self, p: QPainter, shape: QPainterPath):
+        """A faint diagonal sheen, strongest at full hover."""
+        if self._amt <= 0.01 or not self.isEnabled():
+            return
+        from PySide6.QtGui import QLinearGradient
+        r = shape.boundingRect()
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        a = round(70 * self._amt)
+        g.setColorAt(0.0, QColor(255, 255, 255, a))
+        g.setColorAt(0.45, QColor(255, 255, 255, a // 4))
+        g.setColorAt(0.55, QColor(255, 255, 255, 0))
+        g.setColorAt(1.0, QColor(255, 255, 255, 0))
+        p.fillPath(shape, g)
+
+
+class ArtButton(HoverGrow, QAbstractButton):
     """A button drawn with its crop from the kit; hover brightens, press darkens."""
 
     def __init__(self, name: str, tip: str, shape: str = "pill", parent=None):
         super().__init__(parent)
         self.setObjectName(name)
         self.shape = shape          # "round", "pill" or "text"
+        self._hover_init()
+        if shape == "round":
+            self.GROW = 0.09
         self._pm = phosphor(kit_pixmap(name)) if shape == "text" else kit_pixmap(name)
         self.setToolTip(tip)
         self.setAccessibleName(tip)
@@ -163,12 +230,8 @@ class ArtButton(QAbstractButton):
             p.fillPath(shape, QColor(7, 11, 14, 150))
         elif self.isDown():
             p.fillPath(shape, QColor(0, 0, 0, 60))
-        elif self.underMouse():
-            if self.shape == "text":
-                p.setPen(Qt.NoPen)
-                p.fillPath(shape, QColor(255, 100, 189, 40))
-            else:
-                p.fillPath(shape, QColor(255, 255, 255, 38))
+        else:
+            self._paint_shine(p, shape)
         if self.hasFocus():
             p.setPen(QColor(PINK))
             p.setBrush(Qt.NoBrush)
@@ -176,13 +239,15 @@ class ArtButton(QAbstractButton):
         p.end()
 
 
-class PixelButton(QAbstractButton):
+class PixelButton(HoverGrow, QAbstractButton):
     """Glossy cyan pill (the kit's button style) with a pixel-font label, or a pixel folder icon."""
 
     def __init__(self, text: str, tip: str, icon: str = "", parent=None):
         super().__init__(parent)
         self.setText(text)
         self.icon_name = icon
+        self._hover_init()
+        self.GROW = 0.04
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
@@ -197,7 +262,7 @@ class PixelButton(QAbstractButton):
         rad = r.height() / 2
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         on = self.isEnabled()
-        lift = 1.08 if (on and self.underMouse() and not self.isDown()) else 0.9 if self.isDown() else 1.0
+        lift = 1.0 + 0.06 * self._amt if not self.isDown() else 0.9
         for at, c in ((0, "#ffffff"), (0.42, "#b8e6df"), (0.9, "#3a9e98"), (1, "#e9fffb")):
             col = QColor(c)
             if not on:
@@ -208,6 +273,9 @@ class PixelButton(QAbstractButton):
         p.setPen(QPen(QColor("#9fd8d0" if on else "#2b5d66"), 2))
         p.setBrush(g)
         p.drawRoundedRect(r, rad, rad)
+        pill = QPainterPath()
+        pill.addRoundedRect(r, rad, rad)
+        self._paint_shine(p, pill)
         p.setPen(QPen(QColor(255, 255, 255, 150 if on else 40), 1))       # top gloss line
         p.drawLine(QPointF(r.left() + rad, r.top() + 3), QPointF(r.right() - rad, r.top() + 3))
         ink = QColor("#04161a" if on else "#2a4a50")
@@ -512,7 +580,7 @@ def kit_css(mono: str) -> str:
     QPushButton#uninstall:hover {{ color: {PHOS_HI}; }}
     QLabel[state="idle"] {{ color: {PHOS_DIM}; }}
     QLabel[state="error"] {{ color: {PINK}; }}
-    QLabel[state="done"] {{ color: {PHOS_HI}; }}
+    QLabel[state="done"] {{ color: #6ef29a; }}
     QDialog {{ background: {CRT_BG}; border: 3px solid {PHOS_LINE}; border-radius: 14px; }}
     QDialog QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
     QListWidget {{ background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 8px;
@@ -561,7 +629,7 @@ class KitWindow(MainWindow):
             return b
 
         # ---- shell buttons
-        self.min_btn = art("minimize", "Minimize", self._minimize, "round")
+        self.min_btn = art("minimize", "Minimize", self.showMinimized, "round")
         self.close_btn = art("close", "Close", self.close, "round")
         self.queue_btn = art("queue", "Queue", self._show_queue, "round")
         self.stats_btn = art("stats", "Stats", self._show_stats, "round")
@@ -884,30 +952,6 @@ class KitWindow(MainWindow):
         self.previewer.stop()
         self._frame_timer.stop()
         super().closeEvent(ev)
-
-    # ---- minimize: shrink away with the close bounce, pop back in on restore ------
-    def _minimize(self):
-        from PySide6.QtGui import QGuiApplication
-        if QGuiApplication.platformName() == "offscreen" or getattr(self, "_goodbye", None):
-            return self.showMinimized()
-
-        def gone():
-            self._goodbye = None
-            self._pop_on_restore = True
-            self.showMinimized()
-        self._goodbye = Goodbye(self, gone)
-
-    def changeEvent(self, ev):
-        from PySide6.QtCore import QEvent
-        super().changeEvent(ev)
-        if (ev.type() == QEvent.WindowStateChange and getattr(self, "_pop_on_restore", False)
-                and not (self.windowState() & Qt.WindowMinimized)):
-            self._pop_on_restore = False
-            QTimer.singleShot(0, self._pop_in)
-
-    def _pop_in(self):
-        shot = self.grab()
-        self._hello = Hello(self, self.show, shot)      # hides the window, pops the snapshot in
 
     def _finish_close(self):
         self._goodbye = None

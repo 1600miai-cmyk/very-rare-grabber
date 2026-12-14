@@ -40,8 +40,7 @@ def main(kit: str):
     solid = ndimage.binary_fill_holes(ndimage.binary_closing(fg, disk(14), border_value=0))
     solid = ndimage.binary_opening(solid, disk(3))            # drop stray specks
     solid = ndimage.binary_erosion(solid, disk(3))            # cut the stair-stepped dark outline
-    alpha = ndimage.gaussian_filter(solid.astype(np.float32), 1.3)
-    alpha = np.clip((alpha - 0.5) * 1.6 + 0.5, 0, 1)          # soft but not blurry
+    alpha = ndimage.gaussian_filter(solid.astype(np.float32), 2.6)   # soft, rounded edge
     rgb = np.where(cur[..., 3:4] > 200, cur[..., :3], raw[..., :3])
     out = np.dstack([rgb, (alpha * 255).round().astype(np.uint8)])
     img = QImage(out.tobytes(), out.shape[1], out.shape[0], out.shape[1] * 4, QImage.Format_RGBA8888)
