@@ -34,7 +34,7 @@ Name: "{userprograms}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"
 Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

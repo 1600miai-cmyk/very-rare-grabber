@@ -78,3 +78,8 @@ def test_cancel(server, tmp_path):
     with pytest.raises(Exception):
         dl.run()
     assert os.listdir(tmp_path) == []
+
+
+def test_not_elevated_off_windows():
+    from media_downloader.elevation import drop_admin_or_continue, is_elevated
+    assert not is_elevated() and not drop_admin_or_continue()
