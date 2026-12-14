@@ -125,6 +125,13 @@ jobs:
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
           "$ISCC" "//DAppVersion=$VER" installer/windows.iss
+      - name: Windows install, reinstall, update and uninstall check
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          VRG_MUTE: "1"
+          VRG_ALLOW_ADMIN: "1"
+        run: python tools/check_windows_install.py dist/VeryRareGrabber-Setup.exe
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
