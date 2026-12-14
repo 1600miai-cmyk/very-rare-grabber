@@ -13,8 +13,30 @@ import sys
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sounds")
 
 
+_proc: subprocess.Popen | None = None     # the long sound playing now (play_file), if any
+
+
 def play(name: str) -> bool:
-    path = os.path.join(HERE, name + ".wav")
+    return play_file(os.path.join(HERE, name + ".wav"), track=False)
+
+
+def stop():
+    """Stop a sound started with play_file(track=True)."""
+    global _proc
+    try:
+        if sys.platform == "win32":
+            import winsound
+            winsound.PlaySound(None, 0)
+        elif _proc is not None and _proc.poll() is None:
+            _proc.kill()
+    except Exception:  # noqa: BLE001
+        pass
+    _proc = None
+
+
+def play_file(path: str, track: bool = True) -> bool:
+    """Play a WAV file in the background. track=True: it can be stopped with stop()."""
+    global _proc
     if not os.path.isfile(path) or os.environ.get("VRG_MUTE"):
         return False
     try:
@@ -31,8 +53,10 @@ def play(name: str) -> bool:
             cmd = [tool, path] + (["-nodisp", "-autoexit", "-loglevel", "quiet"] if tool == "ffplay" else [])
             if tool == "aplay":
                 cmd.insert(1, "-q")
-        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+        if track:
+            _proc = proc
         return True
     except Exception:  # noqa: BLE001  (a missing sound must never break a download)
         return False
