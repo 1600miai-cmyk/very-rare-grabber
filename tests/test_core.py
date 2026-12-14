@@ -26,9 +26,15 @@ def test_mp4_opts_prefer_h264_at_1080():
     assert o["merge_output_format"] == "mp4"
 
 
-def test_best_mp4_does_not_cap_resolution():
+def test_best_mp4_is_playable_h264():
     o = build_ydl_opts(Job("https://youtu.be/x", "mp4", "Best"), "/tmp", "ffmpeg")
     assert not any(s.startswith("res:") for s in o["format_sort"])
+    assert o["format_sort"][:2] == ["vcodec:h264", "acodec:aac"]   # plays on any Windows PC
+
+
+def test_4k_mp4_allows_other_codecs():
+    o = build_ydl_opts(Job("https://youtu.be/x", "mp4", "2160p (4K)"), "/tmp", "ffmpeg")
+    assert o["format_sort"][0] == "res:2160" and "vcodec:h264" not in o["format_sort"]
 
 
 def test_mp3_opts():

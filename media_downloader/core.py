@@ -173,9 +173,14 @@ def build_ydl_opts(job: Job, workdir: str, ffmpeg: Optional[str]) -> dict:
         if height:
             sort.append(f"res:{height}")
         if ext == "mp4":
-            # Prefer H.264/AAC in MP4 so it plays everywhere (QuickTime, phones, editors)
-            sort += ["vcodec:h264", "acodec:aac", "ext:mp4:m4a"] if height and height <= 1080 \
-                else ["ext:mp4:m4a"]
+            # H.264 + AAC so the file plays everywhere (Windows Films & TV / Media Player,
+            # QuickTime, phones, editors). "Best" therefore means the best H.264, which is
+            # 1080p on YouTube; AV1/VP9 in an .mp4 often won't open on a stock Windows PC.
+            # Only an explicit 1440p/4K pick (no H.264 exists there) falls back to AV1/VP9.
+            if height and height > 1080:
+                sort += ["ext:mp4:m4a", "acodec:aac"]
+            else:
+                sort += ["vcodec:h264", "acodec:aac", "ext:mp4:m4a"]
         else:
             sort += ["ext:webm:webm"]
         opts["format"] = "bv*+ba/b"
