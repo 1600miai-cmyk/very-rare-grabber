@@ -4,8 +4,10 @@ Wraps yt-dlp for fetching and ffmpeg for merging / converting.
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -243,6 +245,20 @@ def unique_path(path: str) -> str:
 # The runner
 # --------------------------------------------------------------------------- #
 
+COOKIE_BROWSERS = ("firefox", "edge", "chrome", "brave", "opera", "safari")
+_INSTAGRAM = re.compile(r"^(https?://)?([a-z0-9-]+\.)*(instagram\.com|instagr\.am)(/|$)", re.I)
+
+
+def is_instagram(url: str) -> bool:
+    return bool(_INSTAGRAM.match(url.strip()))
+
+
+def _wants_login(err: Exception) -> bool:
+    m = str(err).lower()
+    return any(k in m for k in ("login", "log in", "cookies", "rate-limit", "rate limit",
+                                "not available", "private", "unable to extract"))
+
+
 class _Logger:
     def __init__(self, cb: Callable[[str], None]):
         self.cb = cb
@@ -322,8 +338,7 @@ class Downloader:
 
             self.on_progress(-1, "Fetching info…")
             import yt_dlp
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(job.url, download=False)
+            with self._open_ydl(yt_dlp, opts) as (ydl, info):
                 if info.get("_type") == "playlist":
                     entries = [e for e in (info.get("entries") or []) if e]
                     if not entries:
@@ -362,6 +377,39 @@ class Downloader:
             return final
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
+
+    @contextlib.contextmanager
+    def _open_ydl(self, yt_dlp, opts: dict):
+        """Yields (YoutubeDL, info) for the job's link. Instagram often hides reels and
+        videos behind a login: if it asks for one, try again with the login of a browser on
+        this computer (only for that Instagram request) before giving up."""
+        tries = [None]
+        if is_instagram(self.job.url) and "cookiesfrombrowser" not in opts:
+            tries += [(b,) for b in COOKIE_BROWSERS]
+        first_error = None
+        for cookies in tries:
+            o = dict(opts)
+            if cookies:
+                o["cookiesfrombrowser"] = cookies
+                self.on_log(f"Instagram asks for a login, trying the {cookies[0]} login…")
+            ydl = yt_dlp.YoutubeDL(o)
+            try:
+                try:
+                    info = ydl.extract_info(self.job.url, download=False)
+                except Exception as e:
+                    if self.cancel_event.is_set():
+                        raise
+                    if cookies is None and (len(tries) == 1 or not _wants_login(e)):
+                        raise                 # not a login wall: the usual error
+                    first_error = first_error or e
+                    continue                  # this browser had no usable login: next one
+                yield ydl, info
+                return
+            finally:
+                ydl.close()
+        raise RuntimeError("Instagram needs a login for this one. Log in to instagram.com "
+                           "in Firefox, Edge or Chrome on this computer, then try again.") \
+            from first_error
 
     def _find_output(self, info: dict, workdir: str) -> str:
         for rd in info.get("requested_downloads") or []:

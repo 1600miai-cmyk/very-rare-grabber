@@ -106,7 +106,7 @@ class MainWindow(QMainWindow):
         # URL row
         url_row = QHBoxLayout()
         self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText("Paste a YouTube or X/Twitter link…")
+        self.url_edit.setPlaceholderText("Paste a YouTube, X or Instagram link…")
         self.url_edit.returnPressed.connect(self._add_job)
         paste_btn = QPushButton("Paste")
         paste_btn.clicked.connect(self._paste)
@@ -375,7 +375,7 @@ class MainWindow(QMainWindow):
         raw = self.url_edit.text().strip()
         urls = [u for u in raw.split() if u]
         if not urls:
-            QMessageBox.information(self, "No link", "Paste a YouTube or X/Twitter link first.")
+            QMessageBox.information(self, "No link", "Paste a YouTube, X or Instagram link first.")
             return
         bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
         if bad:
@@ -477,8 +477,8 @@ class MainWindow(QMainWindow):
             self._reveal(path)
 
 
-CURSOR_HEIGHT = 34          # logical pixels (30% smaller than 48)
-CURSOR_HOTSPOT = (3, 48)    # leaf tip, in cursor.png's own pixels
+CURSOR_HEIGHT = 24          # logical pixels: the size of the artist's own 32 px .cur
+CURSOR_HOTSPOT = (0, 0)     # leek tip, top-left, as in the .cur
 
 
 def make_cursor(app, crt: bool = False) -> QCursor | None:
@@ -489,7 +489,7 @@ def make_cursor(app, crt: bool = False) -> QCursor | None:
     dpr = app.devicePixelRatio()
     height = CURSOR_HEIGHT / ui_scale()          # same on-screen size when the UI is scaled down
     scale = height * dpr / src.height()
-    mode = Qt.FastTransformation if crt else Qt.SmoothTransformation   # crt: keep hard pixels
+    mode = Qt.FastTransformation                 # pixel art: keep hard pixels
     pm = src.scaledToHeight(round(height * dpr), mode)
     if crt:
         pm = QPixmap.fromImage(crt_cursor_image(pm.toImage(), max(1, round(dpr))))
@@ -625,7 +625,7 @@ def main():
         w = WigWindow()
     else:
         w = None
-    cursor = make_cursor(app, crt=w is None)    # the default design gets the CRT-style leek
+    cursor = make_cursor(app)                   # the artist's pixel leek, as drawn
     if cursor is not None:
         app.setOverrideCursor(cursor)  # the leek pointer everywhere in the app
     if w is None:   # default design: start-up screen while the engine warms, then one clean reveal

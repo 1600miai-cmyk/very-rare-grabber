@@ -1029,7 +1029,7 @@ class KitWindow(MainWindow):
         # ---- link + format
         self.url_edit = place(QLineEdit(), "url")
         self.url_edit.setObjectName("url")
-        self.url_edit.setPlaceholderText("Paste a YouTube or X link")
+        self.url_edit.setPlaceholderText("YouTube, X or Insta link")
         self.url_edit.setAccessibleName("Link")
         self.url_edit.returnPressed.connect(self._add_job)
         self.url_edit.textEdited.connect(self._clear_url_error)
