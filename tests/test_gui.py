@@ -501,3 +501,18 @@ def test_close_while_worker_stuck_does_not_abort(monkeypatch, tmp_path):
     release.set()
     t, _ = gui.LINGERING[-1]
     assert t.wait(5000)
+
+
+def test_kit_card_stays_above_hovered_buttons():
+    """The UPDATED / thank-you card stays on top when a button under it grows on hover."""
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    card = w._crt_card((("UPDATED !", "done"), ("v9", "")), "START DOWNLOADING")
+    w.download_btn._hover_to(1.0)
+    app.processEvents()
+    kids = w.canvas.children()
+    assert kids.index(card) > kids.index(w.download_btn)
+    from media_downloader.skin_kit import SCREEN
+    c = SCREEN.boundingRect().center()
+    assert abs(card.geometry().center().x() - c.x()) <= 2 and abs(card.geometry().center().y() - c.y()) <= 2
+    _done(w, app)
