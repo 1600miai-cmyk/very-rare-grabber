@@ -136,12 +136,22 @@ def saved_theme() -> str:
     return name if name in THEME_DIRS else "Default"
 
 
+_TUBE_COLOURS = dict(PHOS=PHOS, PHOS_DIM=PHOS_DIM, PHOS_HI=PHOS_HI, PHOS_LINE=PHOS_LINE,
+                     CRT_BG=CRT_BG, CRT_CORE=CRT_CORE, GLOW=GLOW)
+# OLED: true black display, flat cyan lines, no glass effects
+_OLED_COLOURS = dict(PHOS="#05eded", PHOS_DIM="#0a8e92", PHOS_HI="#9ffcff", PHOS_LINE="#05eded",
+                     CRT_BG="#000000", CRT_CORE="#000000", GLOW="#05eded")
+OLED = False
+
+
 def set_theme(name: str) -> None:
     """Switch the art the next window is built with (shell, round buttons, display outline)."""
-    global THEME, ART_DIR, MOUTH, SCREEN, EATING
+    global THEME, ART_DIR, MOUTH, SCREEN, EATING, OLED
     if name not in THEME_DIRS:
         name = "Default"
     THEME, ART_DIR = name, THEME_DIRS[name]
+    OLED = name == "OLED"
+    globals().update(_OLED_COLOURS if OLED else _TUBE_COLOURS)
     MOUTH = load_mouth(ART_DIR)
     SCREEN = screen_path()
     EATING = f"{THEME_NAMES[name]} is eating, wait a little"
@@ -349,6 +359,9 @@ class PixelButton(HoverGrow, QAbstractButton):
         rad = r.height() / 2
         g = QLinearGradient(0, r.top(), 0, r.bottom())
         on = self.isEnabled()
+        if OLED:
+            self._paint_oled(p, r, rad, on)
+            return
         lift = 1.0 + 0.06 * self._amt if not self.isDown() else 0.9
         pk = self._pink if on else 0.0
         for at, c, pc in ((0, "#ffffff", "#ffffff"), (0.42, "#b8e6df", "#ffc4e4"),
@@ -387,6 +400,31 @@ class PixelButton(HoverGrow, QAbstractButton):
         p.end()
 
     focusReason_keyboard = False
+
+    def _paint_oled(self, p: QPainter, r: QRectF, rad: float, on: bool):
+        """OLED: black pill, thin cyan line (pink when held or hovered), cyan text."""
+        from PySide6.QtGui import QPen
+        pk = self._pink if on else 0.0
+        line = mix(QColor(CYAN), QColor(PINK), pk) if on else QColor("#0b4446")
+        fill = QColor(line)
+        fill.setAlpha(round((30 if self.isDown() else 18 * self._amt) if on else 0))
+        p.setPen(QPen(line, 2))
+        p.setBrush(QColor(0, 0, 0))
+        p.drawRoundedRect(r, rad, rad)
+        p.setBrush(fill)
+        p.drawRoundedRect(r, rad, rad)
+        ink = line if on else QColor("#0b4446")
+        p.setRenderHint(QPainter.Antialiasing, False)
+        if self.icon_name == "folder":
+            u = 2
+            x0, y0 = round(r.center().x()) - 8, round(r.center().y()) - 6
+            for (x, y, w, h) in ((0, 1, 3, 1), (0, 2, 8, 1), (0, 2, 1, 5), (7, 2, 1, 5), (0, 6, 8, 1)):
+                p.fillRect(x0 + x * u, y0 + y * u, w * u, h * u, ink)
+        else:
+            p.setFont(self.font())
+            p.setPen(ink)
+            p.drawText(r, Qt.AlignCenter, self.text())
+        p.end()
 
     def _set_pink(self, v):
         self._pink = float(v)
@@ -533,7 +571,8 @@ class NotchSlider(QSlider):
         for i in range(n + 1):
             x = round(self.HANDLE / 2 + span * i / n) - 1
             on = i <= self.value() - self.minimum()
-            p.fillRect(QRectF(x, y, max(3, round(3 * k)), round(6 * k)), QColor("#3a9e98" if on else PHOS_LINE))
+            p.fillRect(QRectF(x, y, max(3, round(3 * k)), round(6 * k)),
+                       QColor(("#05eded" if OLED else "#3a9e98") if on else ("#0b4446" if OLED else PHOS_LINE)))
         p.end()
 
 
@@ -586,7 +625,7 @@ class SegmentBar(QWidget):
             if 0 <= i < n:
                 p.setBrush(glow)
                 p.drawRect(QRectF(inner.left() + i * step - 2, inner.top() - 2, seg + 4, inner.height() + 4))
-        p.setBrush(QColor("#86aecb"))
+        p.setBrush(QColor(PHOS if OLED else "#86aecb"))
         for i in lit:
             if 0 <= i < n:
                 p.drawRect(QRectF(inner.left() + i * step, inner.top(), seg, inner.height()))
@@ -623,7 +662,7 @@ def blue_tint(img: QImage) -> QImage:
     g = img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_RGB32)
     p = QPainter(g)
     p.setCompositionMode(QPainter.CompositionMode_Multiply)
-    p.fillRect(g.rect(), QColor("#6fc0ff"))
+    p.fillRect(g.rect(), QColor("#05eded" if OLED else "#6fc0ff"))
     p.end()
     return g
 
@@ -649,6 +688,17 @@ class CRTOverlay(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setClipPath(self._path)
         w, h = self.width(), self.height()
+        if OLED:                        # true black: no glass, no scanlines, just a thin edge
+            p.setClipping(False)
+            edge = QColor(GLOW)
+            edge.setAlpha(110)
+            pen = p.pen()
+            pen.setColor(edge)
+            pen.setWidthF(1.5)
+            p.setPen(pen)
+            p.drawPath(self._path)
+            p.end()
+            return pm
         # aperture mask: faint red/green/blue phosphor columns
         for x in range(0, w, 3):
             for i, c in enumerate(((255, 40, 60, 12), (40, 255, 120, 9), (60, 120, 255, 16))):
@@ -897,6 +947,33 @@ def kit_css(mono: str) -> str:
                                     stop:0.9 #3a9e98, stop:1 white);
     }}
     QFrame#welcome QPushButton:hover {{ border-color: {PINK}; }}
+    """ + (oled_css() if OLED else "")
+
+
+def oled_css() -> str:
+    """OLED theme: everything on the display flat black with thin cyan lines."""
+    arrow = os.path.join(KIT, "oled", "arrow.png").replace(os.sep, "/")
+    return f"""
+    QLineEdit {{ background: black; border: 2px solid #0a8e92; color: {PHOS_HI}; }}
+    QLineEdit:focus {{ border-color: {CYAN}; }}
+    QLineEdit#url {{ border-color: {PINK}; }}
+    QComboBox, QComboBox:hover {{ background: black; color: {CYAN}; border: 2px solid {CYAN}; }}
+    QComboBox:hover {{ background: rgba(5, 237, 237, 28); }}
+    QComboBox::down-arrow {{ image: url("{arrow}"); }}
+    QComboBox QAbstractItemView {{ background: black; color: {CYAN}; border: 2px solid {CYAN};
+                                   selection-background-color: {CYAN}; selection-color: black; }}
+    QDialog {{ background: black; border: 2px solid {CYAN}; }}
+    QListWidget {{ background: black; border: 2px solid #0a8e92; }}
+    QDialog QPushButton, QFrame#welcome QPushButton {{
+        background: black; color: {CYAN}; border: 2px solid {CYAN};
+    }}
+    QDialog QPushButton:hover, QFrame#welcome QPushButton:hover {{
+        background: rgba(5, 237, 237, 28); border-color: {PINK}; color: {PINK};
+    }}
+    QDialog QPushButton:disabled {{ color: #0b4446; border-color: #0b4446; }}
+    QSlider#size::groove:horizontal {{ background: #0b4446; }}
+    QSlider#size::sub-page:horizontal {{ background: {CYAN}; }}
+    QSlider#size::handle:horizontal {{ background: black; border: 2px solid {CYAN}; }}
     """
 
 
