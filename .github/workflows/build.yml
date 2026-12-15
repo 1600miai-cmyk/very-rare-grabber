@@ -80,10 +80,11 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -m pytest -q -rfE --tb=short --junitxml=report.xml
+          python -X faulthandler -m pytest -v -rfE --tb=short --junitxml=report.xml -p no:cacheprovider
           c=$?
           if [ $c -ne 0 ]; then python -c "
           import xml.etree.ElementTree as E
+          import os; os.path.exists('report.xml') or exit(0)
           for tc in E.parse('report.xml').iter('testcase'):
               for f in list(tc.iter('failure')) + list(tc.iter('error')):
                   print('FAILED', tc.get('classname'), tc.get('name')); print((f.text or f.get('message') or '')[-3000:])
