@@ -31,6 +31,7 @@ def main(src: str, out: str):
         im.crop((x, y, x + w, y + h)).save(os.path.join(out, name + ".png"))
     py = sys.executable
     subprocess.check_call([py, os.path.join(HERE, "make_info_icon.py"), out])
+    subprocess.check_call([py, os.path.join(HERE, "find_rings.py"), out])   # round outlines
     subprocess.check_call([py, os.path.join(HERE, "trace_mouth.py"), os.path.join(out, "shell.png"),
                            os.path.join(out, "mouth.json")])
 

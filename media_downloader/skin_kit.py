@@ -242,6 +242,14 @@ class HoverGrow:
             return
         from PySide6.QtGui import QLinearGradient
         r = shape.boundingRect()
+        if OLED:    # flat black buttons: a faint cyan glow inside the outline, no white sheen
+            glow = QColor("#05eded")
+            glow.setAlpha(round(34 * self._amt))
+            inner = QPainterPath()
+            inner.addEllipse(r.adjusted(2.5, 2.5, -2.5, -2.5)) if getattr(self, "shape", "") == "round" \
+                else inner.addRoundedRect(r.adjusted(2, 2, -2, -2), r.height() / 2 - 2, r.height() / 2 - 2)
+            p.fillPath(inner, glow)
+            return
         g = QLinearGradient(r.topLeft(), r.bottomRight())
         a = round(70 * self._amt)
         g.setColorAt(0.0, QColor(255, 255, 255, a))
@@ -275,7 +283,24 @@ class ArtButton(HoverGrow, QAbstractButton):
     # which must not be enlarged with the button
     RINGS = {"queue": (10, 7, 115, 120), "info": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
 
+    def _oled_ring(self):
+        """OLED: the cyan outline drawn around the button (crop pixels: centre x, centre y,
+        outer radius), measured by tools/find_rings.py into the theme's rings.json."""
+        if getattr(self, "_oled_ring_cache", None) is None:
+            name = "info" if self.objectName() == "queue" else self.objectName()
+            try:
+                with open(os.path.join(ART_DIR, "rings.json")) as f:
+                    self._oled_ring_cache = tuple(json.load(f)[name])
+            except (OSError, KeyError, ValueError):
+                w, h = self._pm.width(), self._pm.height()
+                self._oled_ring_cache = (w / 2, h / 2, min(w, h) / 2 - 3)
+        return self._oled_ring_cache
+
     def _ring_rect(self) -> QRectF:
+        if OLED and self.shape == "round":
+            cx, cy, r = self._oled_ring()
+            sx, sy = self.width() / self._pm.width(), self.height() / self._pm.height()
+            return QRectF((cx - r) * sx, (cy - r) * sy, 2 * r * sx, 2 * r * sy)
         ring = self.RINGS.get(self.objectName())
         if not ring:
             return QRectF(self.rect()).adjusted(3, 3, -3, -3)
@@ -296,9 +321,17 @@ class ArtButton(HoverGrow, QAbstractButton):
             q.setRenderHint(QPainter.SmoothPixmapTransform)
             q.setPen(Qt.NoPen)
             q.setBrush(Qt.white)
-            q.drawEllipse(self._ring_rect())                 # soft-edged circle first...
+            ring = self._ring_rect()
+            line = 3.4 * self.width() / self._pm.width() if OLED else 0.0   # OLED outline width
+            cut = line * 1.8                                 # inside the outline, art only
+            q.drawEllipse(ring.adjusted(cut, cut, -cut, -cut))  # soft-edged circle first...
             q.setCompositionMode(QPainter.CompositionMode_SourceIn)
             q.drawPixmap(self.rect(), self._pm)              # ...then the art only inside it
+            if OLED:    # the outline drawn here as one clean circle (the crop can clip it)
+                q.setCompositionMode(QPainter.CompositionMode_SourceOver)
+                q.setBrush(Qt.NoBrush)
+                q.setPen(QPen(QColor("#05eded"), line))
+                q.drawEllipse(ring.adjusted(line / 2, line / 2, -line / 2, -line / 2))
             q.end()
             self._round_key, self._round_pm = key, pm
         return self._round_pm
