@@ -740,6 +740,7 @@ class CRTOverlay(QWidget):
             pen.setWidthF(1.5)
             p.setPen(pen)
             p.drawPath(self._path)
+            self._under_art(p, dpr)
             p.end()
             return pm
         # aperture mask: faint red/green/blue phosphor columns
@@ -774,8 +775,19 @@ class CRTOverlay(QWidget):
         p.setPen(pen)
         p.setBrush(Qt.NoBrush)
         p.drawPath(self._path)
+        self._under_art(p, dpr)
         p.end()
         return pm
+
+    def _under_art(self, p: QPainter, dpr: float):
+        """Wipe the glass off wherever the shell art covers the display (a fringe tip that
+        hangs over the edge, the soft inner shadow), so the art always reads on top."""
+        side = round(SIZE * dpr)
+        shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        shell.setDevicePixelRatio(dpr)
+        p.setClipping(False)
+        p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+        p.drawPixmap(-self.x(), -self.y(), shell)
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
