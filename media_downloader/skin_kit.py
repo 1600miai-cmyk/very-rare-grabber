@@ -61,16 +61,26 @@ SCREEN_LAYOUT = {
     "secretVolume": (162, 208, 124, 26),
     "uninstall": (360, 510, 140, 22),
 }
-PIXEL_FONT = "Departure Mono"     # a true bitmap face: 11 px grid, drawn without anti-aliasing
-FONT_PX = 22                       # 2x its grid
+PIXEL_FONT = "Glass TTY VT220"    # VT220 terminal face (public domain); round glass dots, kept anti-aliased
+FALLBACK_FONT = "Departure Mono"  # only for the few signs the VT220 set lacks (… ↓ →)
+FONT_PX = 24                       # its dot grid is 20 per em: cap height ~15.6 px, 12 px advance
+# DEC "dot stretching": the VT100/VT220 lengthened every lit dot by one more along the
+# scanline (a row OR'd with itself shifted right), so thin strokes still lit the phosphor.
+# Qt's synthetic bold does exactly that: the glyph drawn again 1 px to the right.
+DOT_STRETCH = True
 
 
 def load_pixel_font() -> str:
-    from PySide6.QtGui import QFontDatabase
-    fid = QFontDatabase.addApplicationFont(os.path.join(os.path.dirname(__file__), "fonts",
-                                                        "DepartureMono-Regular.ttf"))
-    fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-    return fams[0] if fams else "Monospace"
+    from PySide6.QtGui import QFont, QFontDatabase
+    here = os.path.join(os.path.dirname(__file__), "fonts")
+    fams = []
+    for name in ("GlassTTY-VT220.ttf", "DepartureMono-Regular.ttf"):
+        fid = QFontDatabase.addApplicationFont(os.path.join(here, name))
+        fams.append((QFontDatabase.applicationFontFamilies(fid) or [None])[0] if fid >= 0 else None)
+    main, spare = fams
+    if main and spare:
+        QFont.insertSubstitution(main, spare)
+    return main or spare or "Monospace"
 
 
 TITLE_TEXT = "VERY RARE GRABBER"
@@ -91,17 +101,11 @@ def load_title_font() -> str | None:
 
 def pixel_font(family: str, size: int = FONT_PX):
     from PySide6.QtGui import QFont
-    from PySide6.QtGui import QGuiApplication
     f = QFont(family)
+    f.setFamilies([family, FALLBACK_FONT])
     f.setPixelSize(size)
     f.setHintingPreference(QFont.PreferNoHinting)
-    # hard pixels only when the glyph grid lands on whole screen pixels (e.g. 22 px at
-    # half scale = 11 px, the font's own grid); otherwise a soft edge looks cleaner
-    scr = QGuiApplication.primaryScreen()
-    device = size * (scr.devicePixelRatio() if scr else 1.0)
-    grid = device / 11
-    if abs(grid - round(grid)) < 0.06 and round(grid) >= 1:
-        f.setStyleStrategy(QFont.NoAntialias)
+    f.setBold(DOT_STRETCH)
     return f
 
 
@@ -907,10 +911,18 @@ class CRTOverlay(QWidget):
         p = QPainter(out)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setCompositionMode(QPainter.CompositionMode_Plus)
-        small = src.scaled(max(1, W // 4), max(1, H // 4), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        # the beam sweeps sideways and the phosphor rises and falls on slow, sine-like flanks
+        # (DEC CRT typography): light smears ALONG the scanline, far more than across it
+        along = src.scaled(max(1, W // 7), H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        along = along.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        along.setDevicePixelRatio(dpr)
+        p.setOpacity(0.30)
+        p.drawPixmap(0, 0, along)
+        # plus a faint round halo where a lot of phosphor is lit at once
+        small = src.scaled(max(1, W // 5), max(1, H // 5), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         glow = small.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         glow.setDevicePixelRatio(dpr)
-        p.setOpacity(0.36)
+        p.setOpacity(0.18)
         p.drawPixmap(0, 0, glow)
         for dx, tint in ((1.5, QColor(255, 70, 90)), (-1.5, QColor(70, 150, 255))):
             ghost = QPixmap(src)
@@ -918,11 +930,26 @@ class CRTOverlay(QWidget):
             q.setCompositionMode(QPainter.CompositionMode_Multiply)
             q.fillRect(QRectF(0, 0, w, h), tint)
             q.end()
-            p.setOpacity(0.24)
+            p.setOpacity(0.20)
             p.drawPixmap(QPointF(dx, 0), ghost)
         p.end()
-        # keep it inside the mouth and off the shell art
-        clip = QPixmap(W, H)
+        # beam bloom: a bright spot is fatter than the scanline pitch, so lit text spills
+        # into the dark gaps between scanlines (drawn above the glass, see paintEvent)
+        bloom = QPixmap(W, H)
+        bloom.setDevicePixelRatio(dpr)
+        bloom.fill(Qt.black)
+        q = QPainter(bloom)
+        q.setCompositionMode(QPainter.CompositionMode_Plus)
+        q.setOpacity(0.5)
+        for dy in (-1.0, 1.0):
+            q.drawPixmap(QPointF(0, dy), src)
+        q.end()
+        self._bloom = self._inside(bloom, dpr)
+        return self._inside(out, dpr)
+
+    def _inside(self, out: QPixmap, dpr: float) -> QPixmap:
+        """Keep a layer inside the mouth and off the shell art."""
+        clip = QPixmap(out.size())
         clip.setDevicePixelRatio(dpr)
         clip.fill(Qt.transparent)
         q = QPainter(clip)
@@ -1035,6 +1062,10 @@ class CRTOverlay(QWidget):
         if not OLED:
             self._paint_idle(p)
         p.drawPixmap(0, 0, self._cache)
+        if not OLED and getattr(self, "_bloom", None) is not None:
+            p.setOpacity(0.22)
+            p.setCompositionMode(QPainter.CompositionMode_Screen)
+            p.drawPixmap(0, 0, self._bloom)
         p.end()
 
 
@@ -1216,14 +1247,13 @@ class KitCanvas(QWidget):
 # --------------------------------------------------------------------------- #
 
 def scale_css(css: str, k: float) -> str:
-    """Every px size in a style sheet times k. Font sizes snap to the pixel font's 11 px grid
-    so the letters stay crisp."""
+    """Every px size in a style sheet times k (font sizes no smaller than 12 px)."""
     import re
 
     def one(m):
         n = int(m.group(2))
         if m.group(1):
-            return f"{m.group(1)}{max(11, round(n * k / 11) * 11)}px"
+            return f"{m.group(1)}{max(12, round(n * k))}px"
         return f"{round(n * k)}px"
     return re.sub(r"(font-size:\s*)?(\d+)px", one, css)
 
@@ -1231,7 +1261,7 @@ def scale_css(css: str, k: float) -> str:
 def kit_css(mono: str) -> str:
     fs = f"{FONT_PX}px"
     return f"""
-    * {{ font-family: "{mono}"; color: {PHOS}; font-size: {fs}; }}
+    * {{ font-family: "{mono}", "{FALLBACK_FONT}"; color: {PHOS}; font-size: {fs}; font-weight: {"bold" if DOT_STRETCH else "normal"}; }}
     QToolTip {{ background: {CHARCOAL}; color: {MINT}; border: 1px solid {CYAN}; font-size: 16px; }}
     QLineEdit {{
         background: rgba(26, 10, 18, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
@@ -2414,6 +2444,12 @@ class CRTPowerOn(QWidget):
         cover = QPainterPath()
         cover.addRect(QRectF(0, 0, w, h))
         p.fillPath(cover.subtracted(hole), QColor(CRT_BG))           # still-dark glass
+        # phosphor latency: the picture does not pop in, it rises on a sine-like flank
+        import math
+        rise = math.sin(math.pi / 2 * min(1.0, max(0.0, (t - 0.25) / 0.75)))
+        veil = QColor(CRT_BG)
+        veil.setAlpha(round(170 * (1 - rise)))
+        p.fillPath(hole, veil)
         flash = 1 - ease_soft(t / 0.7)  # phosphor flash: a large area, so soft (never expo)
         c = QColor("#05eded" if OLED else "#bfe4ff")
         c.setAlpha(round(210 * flash))
