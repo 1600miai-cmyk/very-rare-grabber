@@ -7,12 +7,14 @@ stays empty and, like the hair, drags the window.
 from __future__ import annotations
 
 import json
+import math
 import os
+import time
 
 import threading
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
-from PySide6.QtGui import (QBitmap, QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPen, QPixmap,
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Slot
+from PySide6.QtGui import (QBitmap, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QPixmap,
                            QRadialGradient, QRegion)
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
@@ -247,7 +249,6 @@ class HoverGrow:
         self._spring_timer.timeout.connect(self._spring_step)
 
     def _kick(self):
-        import time
         if self._base is None:
             self._base = QRectF(self.geometry())
         if not self._spring_timer.isActive():
@@ -272,7 +273,6 @@ class HoverGrow:
         self._kick()
 
     def _spring_step(self):
-        import time
         now = time.monotonic()
         dt, self._clock = now - (self._clock or now), now
         h = self._hover.step(dt)
@@ -311,7 +311,6 @@ class HoverGrow:
         super().leaveEvent(ev)
 
     def changeEvent(self, ev):
-        from PySide6.QtCore import QEvent
         if ev.type() == QEvent.EnabledChange and not self.isEnabled() and self._amt:
             self._hover_to(0.0)
         super().changeEvent(ev)
@@ -320,7 +319,6 @@ class HoverGrow:
         """A faint diagonal sheen, strongest at full hover."""
         if self._amt <= 0.01 or not self.isEnabled():
             return
-        from PySide6.QtGui import QLinearGradient
         r = shape.boundingRect()
         if OLED:    # flat black buttons: a faint cyan glow inside the outline, no white sheen
             glow = QColor("#05eded")
@@ -506,7 +504,6 @@ class PixelButton(HoverGrow, QAbstractButton):
         self.pinkable = False       # the Download button: pink on hover/press, held while busy
         self._pink = 0.0
         self._held = False
-        from PySide6.QtCore import QVariantAnimation
         self._fade = QVariantAnimation(self)    # a linear clock; the curve is applied below
         self._fade.setStartValue(0.0)
         self._fade.setEndValue(1.0)
@@ -892,7 +889,6 @@ class SegmentBar(QWidget):
             if v < self._shown.x - 0.5:         # a new download starts empty, at once
                 self._shown.snap(v)
             else:
-                import time
                 self._shown.to(v)
                 if not self._fill.isActive():
                     self._fill_clock = time.monotonic()
@@ -900,7 +896,6 @@ class SegmentBar(QWidget):
         self.update()
 
     def _fill_step(self):
-        import time
         now = time.monotonic()
         self._shown.step(now - self._fill_clock)
         self._fill_clock = now
@@ -1011,11 +1006,9 @@ class CRTOverlay(QWidget):
     BLEED_EVERY = 0.9       # seconds between fresh looks at what's on screen
 
     def _tick(self):
-        import time
         win = self.window()
         if not self.isVisible() or not win.isVisible() or win.isMinimized() or win.windowOpacity() < 0.5:
             return
-        from PySide6.QtGui import QGuiApplication
         if QGuiApplication.platformName() != "offscreen" and not win.isActiveWindow():
             return                      # in the background: the tube holds still, no CPU
         now = time.monotonic()
@@ -1036,7 +1029,6 @@ class CRTOverlay(QWidget):
             self.update()               # the whole glass, a couple of times a second               # the whole glass, a couple of times a second
             return
         # in between, only the strip the refresh band moves through
-        from PySide6.QtCore import QRect
         y = self._band_y(now - self._born)
         band = QRect(0, round(y - 70), self.width(), 150)
         if band.intersects(self.rect()):
@@ -1067,7 +1059,6 @@ class CRTOverlay(QWidget):
 
     @staticmethod
     def _flicker(t: float) -> int:
-        import math
         return max(0, round(3 + 2 * math.sin(t * 7.3) + 1.5 * math.sin(t * 17.9)))
 
     def _grab_bleed(self) -> QPixmap | None:
@@ -1076,8 +1067,6 @@ class CRTOverlay(QWidget):
         parent = self.parentWidget()
         if parent is None:
             return None
-        from PySide6.QtCore import QPoint
-        from PySide6.QtGui import QRegion
         dpr = self.devicePixelRatioF()
         W, H = round(self.width() * dpr), round(self.height() * dpr)
         src = QPixmap(W, H)
@@ -1156,8 +1145,6 @@ class CRTOverlay(QWidget):
         return clip
 
     def _paint_idle(self, p: QPainter):
-        import math
-        import time
         if self._born is None:
             return
         t = time.monotonic() - self._born
@@ -1170,7 +1157,6 @@ class CRTOverlay(QWidget):
         p.save()
         p.setClipPath(self._path)
         # slow refresh band rolling down the tube
-        from PySide6.QtGui import QLinearGradient
         y = self._band_y(t)
         g = QLinearGradient(0, y - 60, 0, y + 60)
         g.setColorAt(0, QColor(220, 235, 255, 0))
@@ -1975,7 +1961,6 @@ class KitWindow(MainWindow):
                 if not self._confirm("Still downloading", "Stop it and close?", "STOP + CLOSE", "KEEP"):
                     ev.ignore()
                     return
-            from PySide6.QtGui import QGuiApplication
             if (self.isVisible() and not getattr(self, "_skip_close_confirm", False)
                     and QGuiApplication.platformName() != "offscreen"):
                 ev.ignore()
@@ -2498,7 +2483,6 @@ class KitWindow(MainWindow):
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
         self.setEnabled(False)
-        import time
         t0 = time.monotonic()
 
         def wait():
@@ -2644,14 +2628,12 @@ class CRTPowerOn(QWidget):
         self._timer.timeout.connect(self._step)
 
     def start(self):
-        import time
         self._clock = time.monotonic()
         self._timer.start(16)
         self.show()
         self.raise_()
 
     def _step(self):
-        import time
         self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
         self.update()
         if self._t >= 1.0:
@@ -2713,7 +2695,6 @@ class CRTPowerOn(QWidget):
         cover.addRect(QRectF(0, 0, w, h))
         p.fillPath(cover.subtracted(hole), QColor(CRT_BG))           # still-dark glass
         # phosphor latency: the picture does not pop in, it rises on a sine-like flank
-        import math
         rise = math.sin(math.pi / 2 * min(1.0, max(0.0, (t - 0.25) / 0.75)))
         veil = QColor(CRT_BG)
         veil.setAlpha(round(170 * (1 - rise)))
@@ -2725,7 +2706,6 @@ class CRTPowerOn(QWidget):
         c.setAlpha(round(60 * flash) if oh > 40 else round(200 * flash))
         p.fillPath(hole, c)
         # soft edges: the picture fades into the dark glass instead of a hard-cut band
-        from PySide6.QtGui import QLinearGradient
         top, bot, f = (h - oh) / 2, (h + oh) / 2, min(16.0, oh / 2)
         dark, clear = QColor(CRT_BG), QColor(CRT_BG)
         clear.setAlpha(0)
@@ -2813,7 +2793,6 @@ class Motion(QWidget):
         return 1.0, 0.0
 
     def _step(self):
-        import time
         if self._clock is None:
             return
         if not self._shown:
@@ -2831,7 +2810,6 @@ class Motion(QWidget):
         self.deleteLater()
 
     def paintEvent(self, _ev):
-        import time
         if self._clock is None:
             self._clock = time.monotonic()
         k, dy = self.state(self._t)
@@ -2912,7 +2890,6 @@ class _NoTooltips(QWidget):
     """Hover explanations (tooltips) are off everywhere in this design (Tom's call)."""
 
     def eventFilter(self, _obj, ev):
-        from PySide6.QtCore import QEvent
         return ev.type() == QEvent.ToolTip
 
 
@@ -2945,7 +2922,6 @@ def launch(app, make_window):
         try:
             x, y = (int(v) for v in spot.split(","))
             r = win.devicePixelRatioF()
-            from PySide6.QtCore import QPoint
             win.move(QPoint(round(x / r), round(y / r)) - win.rect().center())
         except ValueError:
             pass
@@ -2971,7 +2947,6 @@ def launch(app, make_window):
         elif not win.greet_after_update():
             QTimer.singleShot(1100, win.welcome_if_first)   # once the screen is on
 
-    from PySide6.QtGui import QGuiApplication
     if QGuiApplication.platformName() == "offscreen" or handoff:
         arrived()                   # a resize restart shows at once, no pop-in
     else:
