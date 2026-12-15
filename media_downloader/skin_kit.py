@@ -12,12 +12,12 @@ import os
 import threading
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
-from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPixmap, QRadialGradient,
+from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
                            QRegion)
 from PySide6.QtWidgets import (
-    QAbstractButton, QAbstractSpinBox, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+    QAbstractButton, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-    QPlainTextEdit, QPushButton, QTableWidget, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QSlider, QTableWidget, QVBoxLayout, QWidget,
 )
 
 from .core import BROWSERS, FORMATS, GIF_FPS
@@ -510,6 +510,38 @@ class VolumeControl(QWidget):
         p.end()
 
 
+class WelcomeBox(QFrame):
+    """The thank-you card on the display: solid tube colour, phosphor frame."""
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(PHOS_LINE), 3))
+        p.setBrush(QColor(CRT_BG))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
+        p.end()
+
+
+class NotchSlider(QSlider):
+    """A slider that snaps to a few steps, with a small notch drawn under each one."""
+
+    HANDLE = 18
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        n = self.maximum() - self.minimum()
+        if n <= 0:
+            return
+        p = QPainter(self)
+        span = self.width() - self.HANDLE
+        y = self.height() / 2 + 11
+        for i in range(n + 1):
+            x = round(self.HANDLE / 2 + span * i / n) - 1
+            on = i <= self.value() - self.minimum()
+            p.fillRect(QRectF(x, y, 3, 6), QColor("#3a9e98" if on else PHOS_LINE))
+        p.end()
+
+
 class SegmentBar(QWidget):
     """The kit's segmented cyan progress bar. value None = indeterminate (sweeping block)."""
 
@@ -837,6 +869,25 @@ def kit_css(mono: str) -> str:
                                     stop:0.9 #3a9e98, stop:1 white);
     }}
     QDialog QPushButton:disabled {{ color: #2d5d5a; }}
+    QSlider#size {{ min-height: 34px; }}
+    QSlider#size::groove:horizontal {{ height: 6px; background: {PHOS_LINE}; border-radius: 3px; }}
+    QSlider#size::sub-page:horizontal {{ background: #3a9e98; border-radius: 3px; }}
+    QSlider#size::handle:horizontal {{
+        width: 18px; margin: -8px 0; border-radius: 10px; border: 2px solid #9fd8d0;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.5 #b8e6df, stop:1 #3a9e98);
+    }}
+    QSlider#size::handle:horizontal:hover {{ border-color: {PINK}; }}
+    QLabel#sizeValue {{ color: {PHOS_HI}; }}
+    QLabel#hint {{ color: {PHOS_DIM}; font-size: 16px; }}
+    QFrame#welcome QLabel {{ background: transparent; }}
+    QFrame#welcome QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
+    QFrame#welcome QPushButton {{
+        color: #04161a; padding: 2px 18px; min-height: 26px;
+        border: 2px solid #9fd8d0; border-radius: 14px;
+        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
+                                    stop:0.9 #3a9e98, stop:1 white);
+    }}
+    QFrame#welcome QPushButton:hover {{ border-color: {PINK}; }}
     """
 
 
@@ -873,13 +924,15 @@ class KitWindow(MainWindow):
             return b
 
         # ---- shell buttons
-        self.min_btn = art("minimize", "Minimize", self.showMinimized, "round")
+        self.min_btn = art("minimize", "Minimize", self._minimize, "round")
         self.close_btn = art("close", "Close", self.close, "round")
         # the top side button (the kit's "queue" spot) shows the app info
         self.info_btn = place(ArtButton("info", "About", "round", art="info"), "queue")
         self.info_btn.clicked.connect(self._show_info)
         self.queue_btn = self.info_btn          # old name, kept for callers
-        self.stats_btn = art("stats", "Stats", self._show_stats, "round")
+        # the bottom side button keeps the kit's stats art but opens Settings
+        self.stats_btn = art("stats", "Settings", self._show_settings, "round")
+        self.settings_btn = self.stats_btn
 
         # ---- link + format
         self.url_edit = place(QLineEdit(), "url")
@@ -1535,32 +1588,171 @@ class KitWindow(MainWindow):
         d.move(self.geometry().center() - d.rect().center())
         d.exec()
 
-    def _show_stats(self):
-        d, lay = self._popup("Stats")
+    # ---- settings (the bottom side button) ------------------------------------
+    THEMES = ("Default", "TETO")      # TETO: its design comes later, the choice is saved now
+
+    def _show_settings(self):
+        from .gui import SIZES, app_size
+        d, lay = self._popup("Settings")
         s = self.settings
-        ok_now = len(self.results)
-        lines = [
-            ("Saved", str(ok_now)),
-            ("Failed", str(self._failed)),
-            ("Waiting", str(len(self.queue))),
-            ("All time", str(int(s.value('stats/count', 0)))),
-            ("Data", f"{int(s.value('stats/bytes', 0)) / 1e6:.1f} MB"),
-        ]
-        for k, v in lines:
-            r = QHBoxLayout()
-            r.setSpacing(12)
-            a, b = QLabel(k), QLabel(v)
-            a.setStyleSheet(f"color: {PHOS_DIM};")
-            r.addWidget(a)
-            r.addStretch(1)
-            r.addWidget(b)
-            lay.addLayout(r)
-        close = QPushButton("Close")
+        start = app_size()
+        row = QHBoxLayout()
+        cap = QLabel("Size")
+        cap.setStyleSheet(f"color: {PHOS_DIM};")
+        value = QLabel(f"{start}%")
+        value.setObjectName("sizeValue")
+        row.addWidget(cap)
+        row.addStretch(1)
+        row.addWidget(value)
+        lay.addLayout(row)
+        slider = NotchSlider(Qt.Horizontal)
+        slider.setObjectName("size")
+        slider.setRange(0, len(SIZES) - 1)        # one notch per step, 40% ... 100%
+        slider.setPageStep(1)
+        slider.setSingleStep(1)
+        slider.setTickPosition(QSlider.TicksBelow)
+        slider.setTickInterval(1)
+        slider.setValue(SIZES.index(start))
+        slider.setAccessibleName("App size")
+        slider.valueChanged.connect(lambda i: value.setText(f"{SIZES[i]}%"))
+        lay.addWidget(slider)
+        ends = QHBoxLayout()
+        for text in ("40%", "100%"):
+            lab = QLabel(text)
+            lab.setObjectName("hint")
+            ends.addWidget(lab)
+            if text == "40%":
+                ends.addStretch(1)
+        lay.addLayout(ends)
+        lay.addSpacing(6)
+        trow = QHBoxLayout()
+        tcap = QLabel("Theme")
+        tcap.setStyleSheet(f"color: {PHOS_DIM};")
+        theme = QComboBox()
+        theme.setObjectName("theme")
+        theme.setAccessibleName("Theme")
+        theme.addItems(list(self.THEMES))
+        current = str(s.value("ui/theme", "Default"))
+        theme.setCurrentIndex(self.THEMES.index(current) if current in self.THEMES else 0)
+        theme.setMinimumWidth(170)
+        trow.addWidget(tcap)
+        trow.addStretch(1)
+        trow.addWidget(theme)
+        lay.addLayout(trow)
+        lay.addSpacing(4)
+        close = QPushButton("OK")
         close.clicked.connect(d.accept)
         lay.addWidget(close, alignment=Qt.AlignRight)
-        d.resize(300, 10)
+        d.resize(340, 10)
         d.move(self.geometry().center() - d.rect().center())
-        d.exec()
+        self._settings_dialog = (d, slider, theme)
+        d.finished.connect(lambda _r: self._apply_settings(SIZES[slider.value()], theme.currentText()))
+        if QApplication.platformName() == "offscreen" and getattr(self, "_settings_nonmodal", False):
+            d.show()                      # tests drive it without blocking
+        else:
+            d.exec()
+
+    def _apply_settings(self, size: int, theme: str):
+        from .gui import app_size
+        s = self.settings
+        s.setValue("ui/theme", theme)
+        before = app_size()
+        s.setValue("ui/size", size)
+        s.sync()
+        if size == before:
+            return
+        if self.busy:
+            self._set_status(f"Size {size}% at next start", state="idle")
+            return
+        self._relaunch()
+
+    def _relaunch(self):
+        """Start a fresh copy at the new size where this one is, then close this one."""
+        import subprocess
+        import sys
+        from .gui import relaunch_command
+        c = self.geometry().center()
+        r = self.devicePixelRatioF()
+        self.settings.setValue("ui/center", f"{round(c.x() * r)},{round(c.y() * r)}")  # device px
+        self.settings.sync()
+        cmd, env = relaunch_command()
+        flags = 0
+        if sys.platform == "win32":
+            flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        if os.environ.get("VRG_NO_RELAUNCH"):       # tests
+            self._relaunched = cmd
+        else:
+            subprocess.Popen(cmd, env=env, close_fds=True, creationflags=flags,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        self._uninstalling = True                  # no "still running?" question
+        self.close()
+
+    # ---- minimize: glide down and fade, like a normal app window ---------------
+    _swoop = None
+
+    def _minimize(self):
+        if QApplication.platformName() == "offscreen" or self._swoop is not None:
+            self.showMinimized()
+            return
+        shot = self.grab()
+        self.setWindowOpacity(0.0)
+
+        def gone():
+            self._swoop = None
+            self.showMinimized()          # stays see-through until it is restored
+        self._swoop = Swoop(self, shot, False, gone)
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if (ev.type() == ev.Type.WindowStateChange and not self.isMinimized()
+                and self.windowOpacity() < 1.0 and self._swoop is None):
+            QTimer.singleShot(0, self._restore_swoop)
+
+    def _restore_swoop(self):
+        if self.isMinimized() or self._swoop is not None:
+            return
+
+        def back():
+            self._swoop = None
+            self.setWindowOpacity(1.0)
+        self._swoop = Swoop(self, self.grab(), True, back)
+        QTimer.singleShot(1500, lambda: self.windowOpacity() < 1.0 and not self.isMinimized()
+                          and self._swoop is None and self.setWindowOpacity(1.0))   # safety net
+
+    # ---- first start: a thank-you note on the display ---------------------------
+    def welcome_if_first(self, force: bool = False) -> bool:
+        s = self.settings
+        if not force:
+            if s.value("welcome/shown", False, type=bool):
+                return False
+            s.setValue("welcome/shown", True)
+            s.sync()
+            if int(s.value("stats/count", 0)) > 0:      # used before this version: not new
+                return False
+        box = WelcomeBox(self.canvas)
+        box.setObjectName("welcome")
+        box.setGeometry(176, 250, 370, 210)
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(16, 14, 16, 12)
+        lay.setSpacing(4)
+        for text, name in (("THANK YOU", "head"), ("for downloading", ""), ("VERY RARE GRABBER", "head"),
+                           ("have fun <3", "")):
+            lab = QLabel(text)
+            lab.setAlignment(Qt.AlignCenter)
+            if name:
+                lab.setObjectName(name)
+            lay.addWidget(lab)
+        lay.addStretch(1)
+        ok = QPushButton("OK")
+        ok.setCursor(Qt.PointingHandCursor)
+        ok.clicked.connect(lambda: (box.hide(), box.deleteLater()))
+        lay.addWidget(ok, alignment=Qt.AlignCenter)
+        box.show()
+        box.raise_()
+        self.crt.raise_()                         # scanlines over it, like everything on the tube
+        self.welcome = box
+        return True
 
 
 # --------------------------------------------------------------------------- #
@@ -1712,6 +1904,63 @@ class Goodbye(QWidget):
         p.end()
 
 
+class Swoop(QWidget):
+    """Minimize and restore: the window glides down a little, shrinks and fades out
+    (restore plays it backwards). Smooth, no bounce. Plays on a snapshot."""
+
+    DURATION = 0.24   # seconds
+    DROP = 70         # px it glides down
+    SHRINK = 0.18
+
+    def __init__(self, win: QWidget, shot: QPixmap, back: bool, done):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._shot, self._back, self._done = shot, back, done
+        self.setGeometry(win.geometry().adjusted(0, 0, 0, self.DROP))
+        import time
+        self._clock = time.monotonic()
+        self._t = 0.0
+        self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.PreciseTimer)
+        self._timer.timeout.connect(self._step)
+        self.show()
+        self._timer.start(8)
+
+    @classmethod
+    def state_at(cls, t: float, back: bool) -> tuple[float, float, float]:
+        """(scale, drop px, opacity) at time t in 0..1."""
+        if back:
+            e = 1 - (1 - t) ** 3                       # restore: fast start, soft landing
+            k = 1 - e
+        else:
+            k = t * t * (3 - 2 * t)                    # minimize: smooth in and out
+        return 1 - cls.SHRINK * k, cls.DROP * k, 1 - k
+
+    def _step(self):
+        import time
+        self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
+        self.update()
+        if self._t >= 1.0:
+            self._timer.stop()
+            self._done()
+            QTimer.singleShot(30, self.deleteLater)    # one frame later: no blink
+
+    def paintEvent(self, _ev):
+        k, dy, alpha = self.state_at(self._t, self._back)
+        if alpha <= 0.0 or self._t >= 1.0 and not self._back:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setOpacity(alpha)
+        dpr = self._shot.devicePixelRatio()
+        w, h = self._shot.width() / dpr, self._shot.height() / dpr
+        tgt = QRectF(0, 0, w * k, h * k)
+        tgt.moveCenter(QPointF(w / 2, h / 2 + dy))
+        p.drawPixmap(tgt, self._shot, QRectF(self._shot.rect()))
+        p.end()
+
+
 class Hello(Goodbye):
     """Opening animation, the close one in reverse: the head pops out of its centre,
     overshoots a little, squashes and settles, then the real window takes its place."""
@@ -1752,6 +2001,16 @@ def launch(app, make_window):
     poll.stop()
     scr = app.primaryScreen().availableGeometry()
     win.move(scr.center() - win.rect().center())
+    spot = str(win.settings.value("ui/center", ""))   # after a size change: same place
+    if spot:
+        win.settings.remove("ui/center")
+        try:
+            x, y = (int(v) for v in spot.split(","))
+            r = win.devicePixelRatioF()
+            from PySide6.QtCore import QPoint
+            win.move(QPoint(round(x / r), round(y / r)) - win.rect().center())
+        except ValueError:
+            pass
     power = CRTPowerOn(win.canvas)  # display starts switched off
     power.show()
     power.raise_()
@@ -1760,7 +2019,8 @@ def launch(app, make_window):
     def arrived():
         win.show()                  # the real window takes the snapshot's place...
         power.start()               # ...and its screen switches on
-        win.greet_after_update()
+        if not win.greet_after_update():
+            QTimer.singleShot(1100, win.welcome_if_first)   # once the screen is on
 
     from PySide6.QtGui import QGuiApplication
     if QGuiApplication.platformName() == "offscreen":

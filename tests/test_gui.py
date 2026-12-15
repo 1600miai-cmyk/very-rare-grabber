@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 
 @pytest.mark.parametrize("skin,fmt", [("kit", "MP4 (video)"), ("kit", "GIF (animated)"), ("wig", "MP3 (audio)"), ("wig", "GIF (animated)"), ("cartoon", "MP3 (audio)"), ("y2k", "MP3 (audio)"), ("aero", "MP3 (audio)"),
@@ -332,3 +332,50 @@ def test_kit_greets_after_update(monkeypatch):
     assert not w.greet_after_update() and played == ["download"]
     w.settings.clear()
     w.close()
+
+
+def test_kit_settings_size_and_theme(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    from media_downloader.gui import SIZES, app_size, relaunch_command
+    monkeypatch.setenv("VRG_NO_RELAUNCH", "1")
+    w = _kit(app)
+    assert w.stats_btn is w.settings_btn and w.stats_btn.toolTip() == "Settings"
+    w._settings_nonmodal = True
+    w._show_settings()
+    d, slider, theme = w._settings_dialog
+    assert SIZES[slider.value()] == 100 and slider.maximum() == len(SIZES) - 1   # 100 is the top
+    assert SIZES[0] == 40 and theme.findText("TETO") >= 0
+    theme.setCurrentText("TETO")
+    d.accept()                                     # same size: no restart
+    assert w.settings.value("ui/theme") == "TETO" and not hasattr(w, "_relaunched")
+    w._show_settings()
+    d, slider, theme = w._settings_dialog
+    slider.setValue(0)
+    d.accept()
+    app.processEvents()
+    assert app_size() == 40 and w._relaunched      # restarts at the new size
+    assert w.settings.value("ui/center")
+    monkeypatch.setenv("VRG_SCALE_SET", "1")
+    monkeypatch.setenv("QT_SCALE_FACTOR", "0.65")
+    _cmd, env = relaunch_command()
+    assert "QT_SCALE_FACTOR" not in env            # the new copy picks its own scale
+    w.settings.clear()
+    w.close()
+
+
+def test_kit_welcome_once():
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    assert w.welcome_if_first()
+    assert w.welcome.isVisible() and "THANK YOU" in [lab.text() for lab in w.welcome.findChildren(QLabel)]
+    assert not w.welcome_if_first()               # only the very first start
+    w.settings.clear()
+    w.close()
+
+
+def test_swoop_curve():
+    from media_downloader.skin_kit import Swoop
+    assert Swoop.state_at(0, False) == (1.0, 0.0, 1.0)
+    k, dy, a = Swoop.state_at(1, False)
+    assert a == 0 and dy == Swoop.DROP and k < 1
+    assert Swoop.state_at(1, True) == (1.0, 0.0, 1.0)
