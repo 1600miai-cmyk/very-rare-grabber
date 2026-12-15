@@ -52,8 +52,10 @@ def main() -> str:
     out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "media_downloader", "bin")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "qjs.exe" if sys.platform == "win32" else "qjs")
-    if os.path.isfile(out) and hashlib.sha256(open(out, "rb").read()).hexdigest() == sha:
-        return out
+    if os.path.isfile(out):
+        with open(out, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() == sha:
+                return out
     url = f"https://github.com/quickjs-ng/quickjs/releases/download/{VERSION}/{name}"
     data = urllib.request.urlopen(url, timeout=120).read()
     got = hashlib.sha256(data).hexdigest()

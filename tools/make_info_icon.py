@@ -7,7 +7,7 @@ The button face is rebuilt from the surrounding face pixels (normalized blur), t
 import os
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 from scipy import ndimage
 
 KIT = os.path.join(os.path.dirname(__file__), "..", "media_downloader", "kit")

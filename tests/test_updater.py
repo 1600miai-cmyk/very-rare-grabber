@@ -29,7 +29,8 @@ def _zip(files: dict[str, str], top: str) -> bytes:
 def gh(monkeypatch):
     """A fake GitHub API + download host on localhost."""
     state = {"tag": "v9.9.9", "zip": _zip({"main.py": "print('new')\n",
-                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123"), "build": 42}
+                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123"), "build": 42,
+             "digest": "sha256:" + __import__("hashlib").sha256(b"MZ!!").hexdigest()}
 
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -43,7 +44,8 @@ def gh(monkeypatch):
                                    "assets": [{"name": f"VeryRareGrabber-{updater.platform_tag()}.zip",
                                                "browser_download_url": f"{base}/app.zip", "size": 1},
                                               {"name": "VeryRareGrabber-Setup.exe",
-                                               "browser_download_url": f"{base}/setup.exe", "size": 4},
+                                               "browser_download_url": f"{base}/setup.exe", "size": 4,
+                                               "digest": state["digest"]},
                                               {"name": f"build-{updater.platform_tag()}.txt",
                                                "browser_download_url": f"{base}/build.txt"}]}).encode()
             elif self.path == "/setup.exe":
@@ -171,3 +173,20 @@ def test_cleanup_temp_keeps_recent(tmp_path, monkeypatch):
     os.utime(other, (past, past))
     updater.cleanup_temp()
     assert not old.exists() and new.exists() and other.exists()
+
+
+def test_damaged_update_is_never_run(gh, monkeypatch):
+    gh["tag"] = "v1.0.0"
+    gh["digest"] = "sha256:" + "0" * 64
+    monkeypatch.setattr(updater, "frozen", lambda: True)
+    monkeypatch.setattr(updater, "setup_installed", lambda root=None: True)
+    info = updater.check("1.0.0", build=41)
+    with pytest.raises(updater.UpdateError, match="damaged"):
+        updater.download(info)
+
+
+def test_only_https_links():
+    with pytest.raises(updater.UpdateError):
+        updater._get("file:///etc/passwd")
+    with pytest.raises(updater.UpdateError):
+        updater._get("http://example.com/x")
