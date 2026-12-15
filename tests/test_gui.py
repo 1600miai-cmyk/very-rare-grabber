@@ -336,6 +336,7 @@ def test_kit_greets_after_update(monkeypatch):
 
 def test_kit_settings_size_and_theme(monkeypatch):
     app = QApplication.instance() or QApplication([])
+    from media_downloader.skin_kit import KitWindow
     from media_downloader.gui import SIZES, app_size, relaunch_command
     monkeypatch.setenv("VRG_NO_RELAUNCH", "1")
     w = _kit(app)
@@ -344,17 +345,27 @@ def test_kit_settings_size_and_theme(monkeypatch):
     w._show_settings()
     d, slider, theme = w._settings_dialog
     assert SIZES[slider.value()] == 100 and slider.maximum() == len(SIZES) - 1   # 100 is the top
-    assert SIZES[0] == 40 and theme.findText("TETO") >= 0
+    assert SIZES[0] == 70 and theme.findText("TETO") >= 0
+    assert not w._settings_apply.isEnabled()
     theme.setCurrentText("TETO")
     d.accept()                                     # same size: no restart
     assert w.settings.value("ui/theme") == "TETO" and not hasattr(w, "_relaunched")
     w._show_settings()
     d, slider, theme = w._settings_dialog
     slider.setValue(0)
-    d.accept()
+    assert w._settings_apply.isEnabled()
+    w._settings_apply.click()                       # APPLY: restart at the new size, Settings open again
     app.processEvents()
-    assert app_size() == 40 and w._relaunched      # restarts at the new size
+    assert app_size() == 70 and w._relaunched      # restarts at the new size
+    assert w._relaunched[1]["VRG_REOPEN_SETTINGS"] == "1" and w._relaunched[1]["VRG_HANDOFF"]
     assert w.settings.value("ui/center")
+    w2 = KitWindow()                                # the new copy: bigger popups
+    assert abs(w2._pop_k - 100 / 70) < 1e-6
+    w2._settings_nonmodal = True
+    w2._show_settings()
+    assert w2._settings_dialog[0].width() >= 340 * 1.4
+    w2._settings_dialog[0].reject()
+    w2.close()
     monkeypatch.setenv("VRG_SCALE_SET", "1")
     monkeypatch.setenv("QT_SCALE_FACTOR", "0.65")
     _cmd, env = relaunch_command()

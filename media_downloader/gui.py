@@ -542,7 +542,7 @@ def ui_scale() -> float:
         return 1.0
 
 
-SIZES = (40, 50, 60, 70, 80, 90, 100)   # the size slider's notches, in % of the default size
+SIZES = (70, 75, 80, 85, 90, 95, 100)   # the size slider's notches, in % of the default size
 
 
 def app_size() -> int:

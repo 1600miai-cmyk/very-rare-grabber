@@ -534,11 +534,12 @@ class NotchSlider(QSlider):
             return
         p = QPainter(self)
         span = self.width() - self.HANDLE
-        y = self.height() / 2 + 11
+        k = self.HANDLE / 18
+        y = self.height() / 2 + 11 * k
         for i in range(n + 1):
             x = round(self.HANDLE / 2 + span * i / n) - 1
             on = i <= self.value() - self.minimum()
-            p.fillRect(QRectF(x, y, 3, 6), QColor("#3a9e98" if on else PHOS_LINE))
+            p.fillRect(QRectF(x, y, max(3, round(3 * k)), round(6 * k)), QColor("#3a9e98" if on else PHOS_LINE))
         p.end()
 
 
@@ -818,6 +819,19 @@ class KitCanvas(QWidget):
 # Window
 # --------------------------------------------------------------------------- #
 
+def scale_css(css: str, k: float) -> str:
+    """Every px size in a style sheet times k. Font sizes snap to the pixel font's 11 px grid
+    so the letters stay crisp."""
+    import re
+
+    def one(m):
+        n = int(m.group(2))
+        if m.group(1):
+            return f"{m.group(1)}{max(11, round(n * k / 11) * 11)}px"
+        return f"{round(n * k)}px"
+    return re.sub(r"(font-size:\s*)?(\d+)px", one, css)
+
+
 def kit_css(mono: str) -> str:
     fs = f"{FONT_PX}px"
     return f"""
@@ -870,6 +884,7 @@ def kit_css(mono: str) -> str:
     }}
     QDialog QPushButton:disabled {{ color: #2d5d5a; }}
     QSlider#size {{ min-height: 34px; }}
+    QPushButton#apply {{ padding: 2px 16px; }}
     QSlider#size::groove:horizontal {{ height: 6px; background: {PHOS_LINE}; border-radius: 3px; }}
     QSlider#size::sub-page:horizontal {{ background: #3a9e98; border-radius: 3px; }}
     QSlider#size::handle:horizontal {{
@@ -900,6 +915,9 @@ class KitWindow(MainWindow):
         self.setAttribute(Qt.WA_NoSystemBackground)
         load_fonts()
         mono = load_pixel_font()
+        self._mono = mono
+        from .gui import app_size
+        self._pop_k = 100 / app_size()       # popups grow back when the app is made smaller
         self.setStyleSheet(kit_css(mono))
         self._pixel = pixel_font(mono)
 
@@ -1432,7 +1450,7 @@ class KitWindow(MainWindow):
         row.addStretch(1)
         row.addWidget(go)
         lay.addLayout(row)
-        d.resize(300, 10)
+        d.resize(round(300 * self._pop_k), round(10 * self._pop_k))
         d.move(self.geometry().center() - d.rect().center())
         if d.exec() == QDialog.Accepted:
             self._download_update(info)
@@ -1495,10 +1513,13 @@ class KitWindow(MainWindow):
         d = QDialog(self, Qt.Dialog | Qt.FramelessWindowHint)
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.setFont(self._pixel)
+        if self._pop_k != 1:              # smaller app: bigger popups, still easy to read
+            d.setStyleSheet(scale_css(kit_css(self._mono), self._pop_k))
         d.setWindowTitle(title)
         lay = QVBoxLayout(d)
-        lay.setContentsMargins(12, 8, 12, 10)
-        lay.setSpacing(6)
+        k = self._pop_k
+        lay.setContentsMargins(round(12 * k), round(8 * k), round(12 * k), round(10 * k))
+        lay.setSpacing(round(6 * k))
         head = QLabel(title.upper())
         head.setObjectName("head")
         head.setAlignment(Qt.AlignCenter)
@@ -1532,7 +1553,7 @@ class KitWindow(MainWindow):
         row.addStretch(1)
         row.addWidget(close)
         lay.addLayout(row)
-        d.resize(380, 210)
+        d.resize(round(380 * self._pop_k), round(210 * self._pop_k))
         d.move(self.geometry().center() - d.rect().center())
         d.exec()
 
@@ -1584,7 +1605,7 @@ class KitWindow(MainWindow):
         close = QPushButton("Close")
         close.clicked.connect(d.accept)
         lay.addWidget(close, alignment=Qt.AlignRight)
-        d.resize(320, 10)
+        d.resize(round(320 * self._pop_k), round(10 * self._pop_k))
         d.move(self.geometry().center() - d.rect().center())
         d.exec()
 
@@ -1594,6 +1615,7 @@ class KitWindow(MainWindow):
     def _show_settings(self):
         from .gui import SIZES, app_size
         d, lay = self._popup("Settings")
+        k = self._pop_k
         s = self.settings
         start = app_size()
         row = QHBoxLayout()
@@ -1606,25 +1628,39 @@ class KitWindow(MainWindow):
         row.addWidget(value)
         lay.addLayout(row)
         slider = NotchSlider(Qt.Horizontal)
+        slider.HANDLE = round(NotchSlider.HANDLE * k)
         slider.setObjectName("size")
-        slider.setRange(0, len(SIZES) - 1)        # one notch per step, 40% ... 100%
+        slider.setRange(0, len(SIZES) - 1)        # one notch per step
         slider.setPageStep(1)
         slider.setSingleStep(1)
         slider.setTickPosition(QSlider.TicksBelow)
         slider.setTickInterval(1)
         slider.setValue(SIZES.index(start))
         slider.setAccessibleName("App size")
-        slider.valueChanged.connect(lambda i: value.setText(f"{SIZES[i]}%"))
         lay.addWidget(slider)
         ends = QHBoxLayout()
-        for text in ("40%", "100%"):
+        for text in (f"{SIZES[0]}%", f"{SIZES[-1]}%"):
             lab = QLabel(text)
             lab.setObjectName("hint")
             ends.addWidget(lab)
-            if text == "40%":
+            if text != f"{SIZES[-1]}%":
                 ends.addStretch(1)
         lay.addLayout(ends)
-        lay.addSpacing(6)
+        apply_row = QHBoxLayout()
+        note = QLabel("")
+        note.setObjectName("hint")
+        apply_btn = QPushButton("APPLY")
+        apply_btn.setObjectName("apply")
+        apply_btn.setEnabled(False)
+        apply_row.addWidget(note, 1)
+        apply_row.addWidget(apply_btn)
+        lay.addLayout(apply_row)
+
+        def moved(i):
+            value.setText(f"{SIZES[i]}%")
+            apply_btn.setEnabled(SIZES[i] != start)
+        slider.valueChanged.connect(moved)
+        lay.addSpacing(round(6 * k))
         trow = QHBoxLayout()
         tcap = QLabel("Theme")
         tcap.setStyleSheet(f"color: {PHOS_DIM};")
@@ -1634,59 +1670,95 @@ class KitWindow(MainWindow):
         theme.addItems(list(self.THEMES))
         current = str(s.value("ui/theme", "Default"))
         theme.setCurrentIndex(self.THEMES.index(current) if current in self.THEMES else 0)
-        theme.setMinimumWidth(170)
+        theme.setMinimumWidth(round(170 * k))
         trow.addWidget(tcap)
         trow.addStretch(1)
         trow.addWidget(theme)
         lay.addLayout(trow)
-        lay.addSpacing(4)
+        lay.addSpacing(round(4 * k))
         close = QPushButton("OK")
         close.clicked.connect(d.accept)
         lay.addWidget(close, alignment=Qt.AlignRight)
-        d.resize(340, 10)
+        d.resize(round(340 * k), 10)
         d.move(self.geometry().center() - d.rect().center())
         self._settings_dialog = (d, slider, theme)
-        d.finished.connect(lambda _r: self._apply_settings(SIZES[slider.value()], theme.currentText()))
+        self._settings_apply = apply_btn
+        state = {"reopen": False}
+
+        def apply():
+            if self.busy:                          # never restart in the middle of a download
+                s.setValue("ui/size", SIZES[slider.value()])
+                s.sync()
+                note.setText("at next start")
+                apply_btn.setEnabled(False)
+                return
+            state["reopen"] = True                 # the new size opens with Settings still up
+            d.accept()
+        apply_btn.clicked.connect(apply)
+        d.finished.connect(lambda _r: self._apply_settings(SIZES[slider.value()], theme.currentText(),
+                                                           reopen=state["reopen"]))
         if QApplication.platformName() == "offscreen" and getattr(self, "_settings_nonmodal", False):
             d.show()                      # tests drive it without blocking
         else:
             d.exec()
 
-    def _apply_settings(self, size: int, theme: str):
+    def _apply_settings(self, size: int, theme: str, reopen: bool = False):
         from .gui import app_size
         s = self.settings
         s.setValue("ui/theme", theme)
         before = app_size()
         s.setValue("ui/size", size)
         s.sync()
-        if size == before:
+        if size == before and not reopen:
             return
         if self.busy:
             self._set_status(f"Size {size}% at next start", state="idle")
             return
-        self._relaunch()
+        self._relaunch(reopen)
 
-    def _relaunch(self):
-        """Start a fresh copy at the new size where this one is, then close this one."""
+    def _relaunch(self, reopen: bool = False):
+        """Start a fresh copy at the new size where this one is. This one stays on screen
+        until the new one is up, then goes away at once: it looks like a resize."""
         import subprocess
         import sys
+        import uuid
         from .gui import relaunch_command
         c = self.geometry().center()
         r = self.devicePixelRatioF()
+        token = uuid.uuid4().hex
         self.settings.setValue("ui/center", f"{round(c.x() * r)},{round(c.y() * r)}")  # device px
+        self.settings.remove("ui/handoff")
         self.settings.sync()
         cmd, env = relaunch_command()
+        env["VRG_HANDOFF"] = token
+        env["VRG_REOPEN_SETTINGS"] = "1" if reopen else ""
         flags = 0
         if sys.platform == "win32":
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        if os.environ.get("VRG_NO_RELAUNCH"):       # tests
-            self._relaunched = cmd
-        else:
-            subprocess.Popen(cmd, env=env, close_fds=True, creationflags=flags,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
         self._uninstalling = True                  # no "still running?" question
-        self.close()
+        self._skip_close_confirm = True            # no goodbye: the new copy takes over
+        if os.environ.get("VRG_NO_RELAUNCH"):       # tests
+            self._relaunched = (cmd, env)
+            self.close()
+            return
+        subprocess.Popen(cmd, env=env, close_fds=True, creationflags=flags,
+                         start_new_session=sys.platform != "win32",
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        self.setEnabled(False)
+        import time
+        t0 = time.monotonic()
+
+        def wait():
+            self.settings.sync()
+            if self.settings.value("ui/handoff", "") == token or time.monotonic() - t0 > 12:
+                poll.stop()
+                self.hide()
+                self.close()
+                QTimer.singleShot(400, lambda: os._exit(0))   # workers must not keep it alive
+        poll = QTimer(self)
+        poll.timeout.connect(wait)
+        poll.start(80)
 
     # ---- minimize: glide down and fade, like a normal app window ---------------
     _swoop = None
@@ -2016,15 +2088,23 @@ def launch(app, make_window):
     power.raise_()
     shot = win.grab()               # the finished window, screen dark
 
+    handoff = os.environ.pop("VRG_HANDOFF", "")          # restarted for a new size
+    reopen = os.environ.pop("VRG_REOPEN_SETTINGS", "")
+
     def arrived():
         win.show()                  # the real window takes the snapshot's place...
         power.start()               # ...and its screen switches on
-        if not win.greet_after_update():
+        if handoff:
+            win.settings.setValue("ui/handoff", handoff)   # the old copy can go now
+            win.settings.sync()
+            if reopen:
+                QTimer.singleShot(450, win._show_settings)
+        elif not win.greet_after_update():
             QTimer.singleShot(1100, win.welcome_if_first)   # once the screen is on
 
     from PySide6.QtGui import QGuiApplication
-    if QGuiApplication.platformName() == "offscreen":
-        arrived()
+    if QGuiApplication.platformName() == "offscreen" or handoff:
+        arrived()                   # a resize restart shows at once, no pop-in
     else:
         win._hello = Hello(win, arrived, shot)   # pops in with a little bounce
     return win
