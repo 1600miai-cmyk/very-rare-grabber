@@ -94,11 +94,21 @@ def test_kit_running_then_done(server, tmp_path, monkeypatch):
     w = _kit(app)
     w.out_edit.setText(str(tmp_path))
     w.url_edit.setText(server)
+    try:
+        _kit_running_then_done(app, w, server, played)
+    finally:
+        _done(w, app)                            # never leave a running worker behind
+
+
+def _kit_running_then_done(app, w, server, played):
+    from media_downloader import sound
     w.download_btn.click()
     assert w.busy and w.cancel_btn.isEnabled()
-    w.url_edit.setText(server)                   # same link again: refused while running
-    w.download_btn.click()
-    assert "already" in w.name_label.text().lower()
+    if w.busy:                                   # (a very fast machine may already be done)
+        w.url_edit.setText(server)               # same link again: refused while running
+        w.download_btn.click()
+        if w.busy:
+            assert "already" in w.name_label.text().lower()
     assert len(w.queue) == 0
     _wait(app, lambda: not w.busy)
     assert w.name_label.text() == "COMPLETED !", w.name_label.text()
@@ -108,7 +118,6 @@ def test_kit_running_then_done(server, tmp_path, monkeypatch):
     assert int(w.settings.value("stats/count", 0)) == 1
     assert played == ["download", "complete"]     # disc on start, chime when it's done
     assert os.path.isfile(os.path.join(sound.HERE, "complete.wav"))
-    _done(w, app)
 
 
 def test_kit_cancel(server, tmp_path):
