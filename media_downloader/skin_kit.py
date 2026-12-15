@@ -258,6 +258,10 @@ class HoverGrow:
         self._kick()
         if target > 0:
             self.raise_()
+            parent = self.parentWidget()
+            if parent is not None:          # an open popup's dimmer stays above everything
+                for d in parent.findChildren(Dimmer, options=Qt.FindDirectChildrenOnly):
+                    d.raise_()
             win = self.window()
             if hasattr(win, "keep_cards_on_top"):
                 win.keep_cards_on_top()         # a card on the display stays above everything
@@ -743,10 +747,18 @@ class Dimmer(QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setGeometry(canvas.rect())
         self._cache: QPixmap | None = None
+        self._build(canvas.devicePixelRatioF())     # before showing: grabs the side buttons
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
+            self._build(dpr)
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()
+
+    def _build(self, dpr: float):
+        if True:
             side = round(SIZE * dpr)
             pm = QPixmap(side, side)
             pm.setDevicePixelRatio(dpr)
@@ -758,13 +770,13 @@ class Dimmer(QWidget):
             shell.setDevicePixelRatio(dpr)  # else a scaled screen (Windows 125%, app size) misplaces it
             q.drawPixmap(0, 0, shell)
             q.fillPath(SCREEN, Qt.black)
+            for b in self.parentWidget().findChildren(ArtButton):
+                if b.isVisible():       # round side buttons are their own pictures
+                    q.drawPixmap(b.geometry().topLeft(), b.grab())
             q.setCompositionMode(QPainter.CompositionMode_SourceIn)
             q.fillRect(QRectF(0, 0, SIZE, SIZE), QColor(0, 0, 0, self.ALPHA))
             q.end()
             self._cache = pm
-        p = QPainter(self)
-        p.drawPixmap(0, 0, self._cache)
-        p.end()
 
 
 class KitPopup(QDialog):
@@ -787,6 +799,12 @@ class KitPopup(QDialog):
         canvas = getattr(self.parent(), "canvas", None)
         if canvas is None or getattr(self, "_dimmer", None) is not None:
             return
+        # the button that opened this popup never gets its mouse-leave (the popup takes the
+        # mouse): settle every hover/press now so nothing stays grown and shiny
+        for b in canvas.findChildren(QWidget):
+            if isinstance(b, HoverGrow) and b._base is not None:
+                b._hover_to(0.0)
+                b._press_to(0.0)
         self._dimmer = Dimmer(canvas)
         self._dimmer.raise_()
         self._dimmer.show()
@@ -977,6 +995,7 @@ class CRTOverlay(QWidget):
         self._bleed: QPixmap | None = None
         self._bleed_at = 0.0
         self._grabbing = False
+        self.skip: list[QWidget] = []   # fast-moving parts (progress bar) left out of the bleed
         self.still = False          # secret movie: no bleed/bloom (it left ghost frames)
         self._born = None
         self._idle = QTimer(self)
@@ -1003,6 +1022,10 @@ class CRTOverlay(QWidget):
         now = time.monotonic()
         if self._born is None:
             self._born = now
+        sig = self._layout_sig()
+        if sig != getattr(self, "_sig", None):  # something appeared, moved or went away:
+            self._sig = sig                     # look again now, never glow a stale picture
+            self._bleed_at = 0.0
         if self.still:
             if self._bleed is not None or getattr(self, "_bloom", None) is not None:
                 self._bleed = self._bloom = None
@@ -1017,6 +1040,13 @@ class CRTOverlay(QWidget):
         from PySide6.QtCore import QRect
         y = self._band_y(now - self._born)
         self.update(QRect(0, round(y - 70), self.width(), 150))
+
+    def _layout_sig(self):
+        parent = self.parentWidget()
+        if parent is None:
+            return None
+        return tuple((id(c), c.isVisible(), c.geometry().getRect()) for c in parent.children()
+                     if isinstance(c, QWidget) and c is not self)
 
     def _band_y(self, t: float) -> float:
         return (t % self.IDLE_BAND_S) / self.IDLE_BAND_S * (self.height() + 120) - 60
@@ -1041,7 +1071,11 @@ class CRTOverlay(QWidget):
         src.fill(Qt.black)
         self._grabbing = True
         try:
-            parent.render(src, QPoint(), QRegion(self.geometry()), QWidget.DrawChildren)
+            region = QRegion(self.geometry())
+            for w in self.skip:     # a stale glow of a moving bar read as ghosting
+                if w.isVisible():
+                    region -= QRegion(w.geometry())
+            parent.render(src, QPoint(), region, QWidget.DrawChildren)
         finally:
             self._grabbing = False
         w, h = self.width(), self.height()
@@ -1246,6 +1280,8 @@ class KitCanvas(QWidget):
     def set_video(self, img: QImage | None):
         self.video = blue_tint(img) if img is not None and not img.isNull() else None
         self.update(SCREEN.boundingRect().toAlignedRect())
+        for crt in self.findChildren(CRTOverlay):
+            crt.refresh()               # the glow follows the new picture at once (no ghost)
 
     def shape_mask(self) -> QRegion:
         """Where the window has pixels: the shell plus the display it holds."""
@@ -1639,6 +1675,7 @@ class KitWindow(MainWindow):
                 f.setStyleStrategy(self._pixel.styleStrategy())
                 w.setFont(f)
         self.crt = CRTOverlay(canvas)
+        self.crt.skip = [self.bar]
         self.crt.raise_()
         # secret movie: a small close cross in the display's top-left corner
         self._secret_x = place(PixelButton("", "Stop the video (Esc)", icon="x"), "secretClose")

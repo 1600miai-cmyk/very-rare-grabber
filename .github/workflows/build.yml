@@ -15,6 +15,9 @@ concurrency:
 permissions:
   contents: write   # lets the workflow create the release
 
+env:
+  VRG_USERS_URL: ""     # build machines never count as ACTIVE USERS
+
 jobs:
   # slim ffmpeg (tools/build_ffmpeg.sh): ~28 MB instead of ~105 MB, cached between runs
   ffmpeg:
