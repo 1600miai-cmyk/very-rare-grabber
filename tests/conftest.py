@@ -17,6 +17,18 @@ except Exception:  # noqa: BLE001
     CLIP_FFMPEG = FFMPEG
 
 
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    """Files under /slow/ trickle out, so a test can press Cancel mid-download."""
+
+    def copyfile(self, source, outputfile):
+        if not self.path.startswith("/slow/"):
+            return super().copyfile(source, outputfile)
+        import time
+        while chunk := source.read(16 * 1024):
+            outputfile.write(chunk)
+            time.sleep(0.05)
+
+
 @pytest.fixture(scope="session")
 def server(tmp_path_factory):
     d = tmp_path_factory.mktemp("srv")
@@ -26,7 +38,9 @@ def server(tmp_path_factory):
                     "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "-movflags", "+faststart",
                     str(src)], check=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(d))
+    (d / "slow").mkdir()
+    (d / "slow" / "clip.mp4").write_bytes(src.read_bytes())
+    handler = functools.partial(_Handler, directory=str(d))
     http.server.SimpleHTTPRequestHandler.log_message = lambda *a, **k: None
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
