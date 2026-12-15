@@ -51,6 +51,10 @@ Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; F
 ; the in-app Update runs this Setup silently with /FROMAPP=1: open the updated app at the end
 Filename: "{app}\VeryRareGrabber.exe"; Flags: nowait runasoriginaluser; Check: FromApp
 
+[UninstallRun]
+; ACTIVE USERS: this computer stops counting (does nothing when offline)
+Filename: "{app}\VeryRareGrabber.exe"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "Unregister"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
 

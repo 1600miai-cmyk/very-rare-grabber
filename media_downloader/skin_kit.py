@@ -2222,6 +2222,25 @@ class KitWindow(MainWindow):
             r.addStretch(1)
             r.addWidget(b)
             lay.addLayout(r)
+        # how many computers have the app right now: asked again every time Info opens
+        from . import users
+        r = QHBoxLayout()
+        r.setSpacing(12)
+        a, active = QLabel("ACTIVE USERS"), QLabel("…")
+        a.setStyleSheet(f"color: {PHOS_DIM};")
+        active.setObjectName("activeUsers")
+        r.addWidget(a)
+        r.addStretch(1)
+        r.addWidget(active)
+        lay.addLayout(r)
+
+        def got(n, _err):
+            try:
+                active.setText(f"{n:,}".replace(",", " ") if isinstance(n, int) else "…")
+            except RuntimeError:        # Info already closed
+                pass
+        if users.enabled():
+            self._run_bg(users.hello, got)
         close = QPushButton("Close")
         close.clicked.connect(d.accept)
         lay.addWidget(close, alignment=Qt.AlignRight)
@@ -2791,6 +2810,8 @@ def launch(app, make_window):
     def warm():
         def work():
             preload()
+            from . import users
+            users.hello()                   # ACTIVE USERS: counts this computer once
             from .updater import cleanup_temp
             cleanup_temp()                  # old update downloads
         threading.Thread(target=work, daemon=True).start()
