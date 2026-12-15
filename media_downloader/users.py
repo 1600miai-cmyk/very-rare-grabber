@@ -14,7 +14,7 @@ import os
 import urllib.request
 
 # where counter/ is online; VRG_USERS_URL overrides it (tests), "" turns the feature off
-ONLINE = ""     # set once counter/ is deployed
+ONLINE = "https://very-rare-grabber-users.veryraregrabber.workers.dev"   # counter/, on Cloudflare
 URL = os.environ.get("VRG_USERS_URL", ONLINE)
 TIMEOUT = 5
 
