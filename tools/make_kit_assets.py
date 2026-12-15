@@ -1,4 +1,4 @@
-"""Turn 1600miai-cmyk's design kit (shell.svg + assets/) into the files the app ships.
+"""Turn the design kit (shell.svg + assets/) into the files the app ships.
 
     python tools/make_kit_assets.py /path/to/design-kit
 
