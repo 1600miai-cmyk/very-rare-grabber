@@ -1080,11 +1080,13 @@ class CRTOverlay(QWidget):
         for x in range(0, w, 3):
             for i, c in enumerate(((255, 40, 60, 34), (40, 255, 120, 26), (60, 120, 255, 42))):   # the pixel grid
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
-        # scanlines, in the tube's own darkest colour
-        scan = QColor(T["bg"]).darker(160)
-        scan.setAlpha(85)
+        # pixel grid: dark scanlines and dark columns, so the glass reads as little cells
+        scan = QColor(0, 0, 0, 105)
         for y in range(0, h, 3):
             p.fillRect(QRectF(0, y + 2, w, 1), scan)
+        col = QColor(0, 0, 0, 85)
+        for x in range(0, w, 3):
+            p.fillRect(QRectF(x + 2, 0, 1, h), col)
         # faded phosphor haze: washes out every colour on the glass a little
         haze = mix(QColor(T["fg"]), QColor("white"), 0.5)
         haze.setAlpha(6)
