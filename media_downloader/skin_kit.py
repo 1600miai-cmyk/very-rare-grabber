@@ -68,7 +68,7 @@ SCREEN_LAYOUT = {
     "title": (122, 201, 476, 31),
     "url": (122, 244, 378, 38), "paste": (506, 244, 92, 38),
     "format": (122, 288, 235, 38), "quality": (363, 288, 235, 38),
-    "saveLabel": (124, 332, 60, 36), "destination": (122, 332, 418, 36), "browse": (546, 332, 52, 36),
+    "saveLabel": (124, 332, 60, 36), "destination": (122, 332, 378, 38), "browse": (506, 332, 92, 38),
     "download": (122, 374, 476, 44),
     # status text sits inside the progress bar (Ready, COMPLETED !, errors); while a
     # download runs the bar is alone and just fills
