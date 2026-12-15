@@ -439,7 +439,7 @@ def test_kit_popups_close_on_outside_click():
     w.close()
 
 
-@pytest.mark.parametrize("theme", ["Default", "TETO", "OLED", "EMO"])
+@pytest.mark.parametrize("theme", ["Default", "TETO", "OLED"])
 def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
     """Each theme builds from its own art, its display outline fits its shell, and a real
     download runs through to COMPLETED !"""

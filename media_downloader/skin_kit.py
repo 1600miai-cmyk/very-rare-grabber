@@ -98,9 +98,8 @@ def rect(name: str) -> tuple[int, int, int, int]:
 
 # ---- themes: each is a folder with its own shell drawing, round buttons and mouth outline
 # (made by tools/make_theme.py); everything else (screen widgets, fonts) is shared.
-THEME_DIRS = {"Default": KIT, "TETO": os.path.join(KIT, "teto"), "OLED": os.path.join(KIT, "oled"),
-              "EMO": os.path.join(KIT, "emo")}
-THEME_NAMES = {"Default": "miku", "TETO": "teto", "OLED": "miku", "EMO": "miku"}
+THEME_DIRS = {"Default": KIT, "TETO": os.path.join(KIT, "teto"), "OLED": os.path.join(KIT, "oled")}
+THEME_NAMES = {"Default": "miku", "TETO": "teto", "OLED": "miku"}
 THEME = "Default"
 ART_DIR = KIT
 
@@ -2000,7 +1999,7 @@ class CRTPowerOn(QWidget):
         cover.addRect(QRectF(0, 0, w, h))
         p.fillPath(cover.subtracted(hole), QColor(CRT_BG))           # still-dark glass
         flash = max(0.0, 1 - t / 0.7) ** 2                            # phosphor flash fading out
-        c = QColor("#bfe4ff")
+        c = QColor("#05eded" if OLED else "#bfe4ff")
         c.setAlpha(round(210 * flash))
         p.fillPath(hole, c)
         p.end()
