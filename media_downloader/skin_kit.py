@@ -156,6 +156,8 @@ def set_theme(name: str) -> None:
 # the glass reflection (window px): an oval centred on the display, its top hidden above
 # the display edge, its lower curve just under the DOWNLOAD row
 REFLECTION = QRectF(111, 171, 500, 234)
+# the tongue (window px): a round dome, centred, its lower half hidden below the display
+TONGUE = QRectF(146, 285, 430, 430)
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
@@ -827,6 +829,15 @@ class KitCanvas(QWidget):
         tube.setColorAt(0, QColor(CRT_CORE))
         tube.setColorAt(1, QColor(CRT_BG))
         p.fillRect(box, tube)
+        if not OLED:    # the tongue: a soft red dome rising from the bottom, behind the controls
+            tongue = QPainterPath()
+            tongue.addEllipse(TONGUE)
+            tg = QRadialGradient(QPointF(TONGUE.center().x(), TONGUE.top() + TONGUE.height() * 0.45),
+                                 TONGUE.width() * 0.5)
+            tg.setColorAt(0, QColor(214, 64, 86, 78))
+            tg.setColorAt(0.93, QColor(214, 64, 86, 66))
+            tg.setColorAt(1, QColor(214, 64, 86, 40))
+            p.fillPath(tongue, tg)
         if not OLED:    # soft glass reflection, centred across the top, behind the controls
             refl = QPainterPath()
             refl.addEllipse(REFLECTION)
