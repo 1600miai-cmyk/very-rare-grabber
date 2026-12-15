@@ -555,6 +555,26 @@ class WelcomeBox(QFrame):
         p.end()
 
 
+class KitPopup(QDialog):
+    """A popup window with truly round corners: the window itself is see-through and the
+    panel is painted here (a stylesheet radius alone leaves square black window corners)."""
+
+    def __init__(self, parent):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DeleteOnClose)
+
+    def paintEvent(self, _ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        width = 2 if OLED else 3
+        p.setPen(QPen(QColor(CYAN if OLED else PHOS_LINE), width))
+        p.setBrush(QColor("black" if OLED else CRT_BG))
+        half = width / 2
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(half, half, -half, -half), 14, 14)
+        p.end()
+
+
 class NotchSlider(QSlider):
     """A slider that snaps to a few steps, with a small notch drawn under each one."""
 
@@ -916,7 +936,7 @@ def kit_css(mono: str) -> str:
     QLabel[state="idle"] {{ color: {PHOS_DIM}; }}
     QLabel[state="error"] {{ color: {PINK}; }}
     QLabel[state="done"] {{ color: #6ef29a; }}
-    QDialog {{ background: {CRT_BG}; border: 3px solid {PHOS_LINE}; border-radius: 14px; }}
+    QDialog {{ background: transparent; border: none; }}
     QDialog QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
     QListWidget {{ background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 8px;
                    padding: 4px; }}
@@ -963,7 +983,6 @@ def oled_css() -> str:
     QComboBox::down-arrow {{ image: url("{arrow}"); }}
     QComboBox QAbstractItemView {{ background: black; color: {CYAN}; border: 2px solid {CYAN};
                                    selection-background-color: {CYAN}; selection-color: black; }}
-    QDialog {{ background: black; border: 2px solid {CYAN}; }}
     QListWidget {{ background: black; border: 2px solid #0a8e92; }}
     QDialog QPushButton, QFrame#welcome QPushButton {{
         background: black; color: {CYAN}; border: 2px solid {CYAN};
@@ -1351,10 +1370,7 @@ class KitWindow(MainWindow):
         if not getattr(self, "_goodbye_done", False):
             if (self.busy and not getattr(self, "_uninstalling", False)
                     and not getattr(self, "_skip_close_confirm", False)):
-                ans = QMessageBox.question(self, "Very Rare Grabber",
-                                           "A download is still running. Stop it and close?",
-                                           QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-                if ans != QMessageBox.Yes:
+                if not self._confirm("Still downloading", "Stop it and close?", "STOP + CLOSE", "KEEP"):
                     ev.ignore()
                     return
             from PySide6.QtGui import QGuiApplication
@@ -1588,8 +1604,7 @@ class KitWindow(MainWindow):
 
     def _popup(self, title: str) -> tuple[QDialog, QVBoxLayout]:
         # a popup window: a click anywhere outside closes it (same as Close / OK)
-        d = QDialog(self, Qt.Popup | Qt.FramelessWindowHint)
-        d.setAttribute(Qt.WA_DeleteOnClose)
+        d = KitPopup(self)
         d.setFont(self._pixel)
         if self._pop_k != 1:              # smaller app: bigger popups, still easy to read
             d.setStyleSheet(scale_css(kit_css(self._mono), self._pop_k))
@@ -1603,6 +1618,25 @@ class KitWindow(MainWindow):
         head.setAlignment(Qt.AlignCenter)
         lay.addWidget(head)
         return d, lay
+
+    def _confirm(self, title: str, text: str, yes: str, no: str) -> bool:
+        """A yes/no question in the app's own popup style (a click outside = no)."""
+        d, lay = self._popup(title)
+        msg = QLabel(text)
+        msg.setAlignment(Qt.AlignCenter)
+        lay.addWidget(msg)
+        row = QHBoxLayout()
+        b_no, b_yes = QPushButton(no), QPushButton(yes)
+        b_no.clicked.connect(d.reject)
+        b_yes.clicked.connect(d.accept)
+        row.addWidget(b_no)
+        row.addWidget(b_yes)
+        lay.addLayout(row)
+        d.setMinimumWidth(round(380 * self._pop_k))
+        d.adjustSize()
+        d.move(self.mapToGlobal(self.rect().center()) - d.rect().center())
+        b_no.setFocus()
+        return d.exec() == QDialog.Accepted
 
     def _show_queue(self):
         d, lay = self._popup("Queue")
