@@ -1567,6 +1567,10 @@ class KitWindow(MainWindow):
             return False
         sound.play("download")
         self._set_status(f"UPDATED ! {current_label()}", state="done")
+        # a card on the display; the person's size, theme and folder are kept as they were
+        self.updated_card = self._crt_card(
+            (("UPDATED !", "done"), (current_label(), ""), ("THANK YOU", "head"),
+             ("for updating", "")), "START DOWNLOADING")
         return True
 
     REPO_URL = "https://github.com/1600miai-cmyk/very-rare-grabber"
@@ -1801,29 +1805,42 @@ class KitWindow(MainWindow):
             s.sync()
             if int(s.value("stats/count", 0)) > 0:      # used before this version: not new
                 return False
+        self.welcome = self._crt_card(
+            (("THANK YOU", "head"), ("for downloading", ""), ("VERY RARE GRABBER", "head"),
+             ("have fun <3", "")), "OK")
+        return True
+
+    def _crt_card(self, lines, button: str) -> QFrame:
+        """A small card on the display (thank-you, updated); its button puts it away."""
         box = WelcomeBox(self.canvas)
         box.setObjectName("welcome")
         box.setGeometry(176, 250, 370, 210)
         lay = QVBoxLayout(box)
         lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(4)
-        for text, name in (("THANK YOU", "head"), ("for downloading", ""), ("VERY RARE GRABBER", "head"),
-                           ("have fun <3", "")):
+        for text, name in lines:
             lab = QLabel(text)
             lab.setAlignment(Qt.AlignCenter)
-            if name:
+            if name == "done":
+                lab.setStyleSheet("color: #6ef29a;")
+            elif name:
                 lab.setObjectName(name)
             lay.addWidget(lab)
         lay.addStretch(1)
-        ok = QPushButton("OK")
+        ok = QPushButton(button)
+        ok.setObjectName("cardButton")
         ok.setCursor(Qt.PointingHandCursor)
-        ok.clicked.connect(lambda: (box.hide(), box.deleteLater()))
+
+        def away():
+            box.hide()
+            box.deleteLater()
+            self.url_edit.setFocus()
+        ok.clicked.connect(away)
         lay.addWidget(ok, alignment=Qt.AlignCenter)
         box.show()
         box.raise_()
         self.crt.raise_()                         # scanlines over it, like everything on the tube
-        self.welcome = box
-        return True
+        return box
 
 
 # --------------------------------------------------------------------------- #
