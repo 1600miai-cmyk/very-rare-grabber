@@ -48,7 +48,7 @@ def px(v: float) -> int:
 # Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
 SCREEN_LAYOUT = {
     "title": (140, 204, 440, 22),
-    "url": (138, 234, 362, 30), "paste": (506, 234, 82, 30),
+    "url": (138, 234, 366, 30), "paste": (508, 234, 80, 30),   # the whole placeholder fits
     "format": (138, 272, 222, 30), "quality": (366, 272, 222, 30),
     "download": (138, 310, 450, 36),
     "saveLabel": (140, 356, 100, 28), "destination": (246, 356, 294, 28), "browse": (546, 356, 42, 28),
@@ -882,7 +882,7 @@ def kit_css(mono: str) -> str:
     QToolTip {{ background: {CHARCOAL}; color: {MINT}; border: 1px solid {CYAN}; font-size: 16px; }}
     QLineEdit {{
         background: rgba(26, 10, 18, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
-        padding: 0 8px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
+        padding: 0 3px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
     }}
     QLineEdit:focus {{ border-color: {PHOS_HI}; }}
     QLineEdit#url {{ border-color: {PINK}; }}               /* the link field is pink */
