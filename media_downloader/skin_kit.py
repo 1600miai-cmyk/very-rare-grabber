@@ -70,14 +70,16 @@ SCREEN_LAYOUT = {
     "format": (122, 272, 235, 38), "quality": (363, 272, 235, 38),
     "saveLabel": (124, 316, 60, 36), "destination": (188, 316, 352, 36), "browse": (546, 316, 52, 36),
     "download": (122, 358, 476, 44),
-    "filename": (124, 409, 300, 24), "stat": (400, 409, 196, 24),
-    "progress": (122, 437, 476, 20),
+    # status text sits inside the progress bar (Ready, COMPLETED !, errors); while a
+    # download runs the bar is alone and just fills
+    "progress": (122, 410, 476, 30),
+    "filename": (132, 413, 290, 24), "stat": (400, 413, 188, 24),
     "size": (124, 461, 200, 22), "percent": (328, 461, 100, 22), "speed": (400, 461, 196, 22),
-    "cancel": (158, 486, 196, 36), "openFolder": (362, 486, 200, 36),
-    "update": (222, 526, 130, 22),
+    "cancel": (158, 450, 196, 36), "openFolder": (362, 450, 200, 36),
+    "update": (222, 490, 130, 22),
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (360, 526, 140, 22),
+    "uninstall": (360, 490, 140, 22),
 }
 PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
                                    # (tools/make_solid_font.py): the CRT overlay draws the scanlines
@@ -688,7 +690,8 @@ class KitCombo(QComboBox):
         f = self.font()
         x = r.left()
         if self.prefix:
-            term_text(p, r, self.prefix, QColor(T["dim"]), f, Qt.AlignLeft | Qt.AlignVCenter)
+            term_text(p, r, self.prefix, QColor(T["dim"]), f, Qt.AlignLeft | Qt.AlignVCenter,
+                      glow=False)     # a glow on the dim label read as blur
             x += self.fontMetrics().horizontalAdvance(self.prefix + " ")
         value = self.currentText().split(" (")[0]
         term_text(p, QRectF(x, r.top(), r.right() - x - 14, r.height()), value, QColor(T["hi"]), f,
@@ -843,6 +846,7 @@ class SegmentBar(QWidget):
         self._fill.setInterval(16)
         self._fill.timeout.connect(self._fill_step)
         self._fill_clock = 0.0
+        self.faded = False      # text shown in the bar: the blocks step back behind it
         self.setAccessibleName("Download progress")
 
     def value(self):
@@ -898,6 +902,8 @@ class SegmentBar(QWidget):
             fill = inner.width() * max(0.0, min(100.0, self._shown.x)) / 100
             lit = [i for i in range(n) if i * step < fill]
         ink = QColor(T["hi"] if T["crt"] else T["fg"])
+        if self.faded:
+            p.setOpacity(0.2)
         if T["crt"]:
             g = QColor(T["glow"])
             for i in lit:
@@ -1547,6 +1553,8 @@ class KitWindow(MainWindow):
         self.percent_label.setObjectName("percent")
         self.percent_label.setAlignment(Qt.AlignCenter)
         self.bar = place(SegmentBar(), "progress")
+        self.title_label.raise_()           # the status text sits inside the bar
+        self.name_label.raise_()
         self.size_label = place(QLabel(), "size")
         self.size_label.setObjectName("size")
         self.size_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -1718,8 +1726,17 @@ class KitWindow(MainWindow):
         job = self._job_name() if state in ("", "done") else ""
         x, y, w, h = rect("filename")
         sx, _sy, sw, _sh = rect("stat")
-        if job:                          # file name left, status right
-            shown = name.split(",")[0] + "…" if name == EATING else name
+        running = name == EATING        # a download runs: no text, just the bar filling
+        if hasattr(self, "bar"):
+            self.bar.faded = not running and bool(name)
+            self.bar.update()
+        if running:
+            lab.hide()
+            tl.hide()
+            shown = ""
+        elif job:                        # file name left, status right
+            lab.show()
+            shown = name
             lab.setGeometry(sx, y, sw, h)
             lab.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             lab_w = min(sw, lab.fontMetrics().horizontalAdvance(shown) + 6)
@@ -1728,6 +1745,7 @@ class KitWindow(MainWindow):
             tl.setToolTip(job)
             tl.show()
         else:                            # the status alone, across the line
+            lab.show()
             shown = name
             lab.setGeometry(x, y, sx + sw - x, h)
             lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -1735,6 +1753,8 @@ class KitWindow(MainWindow):
         lab.setProperty("state", state)
         lab.setText(lab.fontMetrics().elidedText(shown, Qt.ElideMiddle, lab.width() - 4))
         lab.setToolTip(tip if tip is not None else name)
+        if hasattr(self, "bar"):
+            self.bar.setToolTip(" ".join(t for t in (job, percent, size, speed) if t) if running else "")
         lab.style().unpolish(lab)
         lab.style().polish(lab)
         if hasattr(self, "crt") and getattr(self, "_last_status", None) != (name, state):
@@ -1743,6 +1763,8 @@ class KitWindow(MainWindow):
         self.percent_label.setText(percent)
         self.size_label.setText(size)
         self.speed_label.setText(speed)
+        for extra in (self.percent_label, self.size_label, self.speed_label):
+            extra.hide()                 # no room under the bar any more (tooltip has it)
 
     def _job_name(self) -> str:
         """The file being downloaded (or just downloaded), for the left of the status line."""
