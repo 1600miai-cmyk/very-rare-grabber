@@ -66,20 +66,20 @@ def px(v: float) -> int:
 # Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
 SCREEN_LAYOUT = {
     "title": (122, 190, 476, 31),
-    "url": (122, 228, 378, 38), "paste": (506, 228, 92, 38),
-    "format": (122, 272, 235, 38), "quality": (363, 272, 235, 38),
-    "saveLabel": (124, 316, 60, 36), "destination": (188, 316, 352, 36), "browse": (546, 316, 52, 36),
-    "download": (122, 358, 476, 44),
+    "url": (122, 244, 378, 38), "paste": (506, 244, 92, 38),
+    "format": (122, 288, 235, 38), "quality": (363, 288, 235, 38),
+    "saveLabel": (124, 332, 60, 36), "destination": (188, 332, 352, 36), "browse": (546, 332, 52, 36),
+    "download": (122, 374, 476, 44),
     # status text sits inside the progress bar (Ready, COMPLETED !, errors); while a
     # download runs the bar is alone and just fills
-    "progress": (122, 410, 476, 30),
-    "filename": (132, 413, 290, 24), "stat": (400, 413, 188, 24),
-    "size": (124, 461, 200, 22), "percent": (328, 461, 100, 22), "speed": (400, 461, 196, 22),
-    "cancel": (158, 450, 196, 36), "openFolder": (362, 450, 200, 36),
-    "update": (222, 490, 130, 22),
+    "progress": (122, 426, 476, 30),
+    "filename": (132, 429, 290, 24), "stat": (400, 429, 188, 24),
+    "size": (124, 477, 200, 22), "percent": (328, 477, 100, 22), "speed": (400, 477, 196, 22),
+    "cancel": (158, 466, 196, 36), "openFolder": (362, 466, 200, 36),
+    "update": (222, 506, 130, 22),
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (360, 490, 140, 22),
+    "uninstall": (360, 506, 140, 22),
 }
 PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
                                    # (tools/make_solid_font.py): the CRT overlay draws the scanlines
@@ -530,8 +530,18 @@ class PixelButton(HoverGrow, QAbstractButton):
             p.setOpacity(0.35 if not hot else 0.5)
         term_box(p, r, hot=hot, lit=lit)
         ink = QColor(T["hi"] if hot else (T["fg"] if on else T["dim"]))
-        term_text(p, QRectF(self.rect()).adjusted(0, 1, 0, 1), self.text(), ink, self.font(),
-                  Qt.AlignCenter, glow=on)
+        if self.icon_name == "x":       # a pixel cross (the font's × fell back and looked broken)
+            p.setRenderHint(QPainter.Antialiasing, False)
+            u = 2
+            n = 6
+            x0 = round(self.width() / 2 - n * u / 2)
+            y0 = round(self.height() / 2 - n * u / 2)
+            for i in range(n):
+                p.fillRect(x0 + i * u, y0 + i * u, u, u, ink)
+                p.fillRect(x0 + (n - 1 - i) * u, y0 + i * u, u, u, ink)
+        else:
+            term_text(p, QRectF(self.rect()).adjusted(0, 1, 0, 1), self.text(), ink, self.font(),
+                      Qt.AlignCenter, glow=on)
         if self.hasFocus() and self.focusReason_keyboard:      # only when reached with Tab
             pen = QPen(QColor(T["hi"]), 1, Qt.DashLine)
             p.setPen(pen)
@@ -608,7 +618,7 @@ class VolumeControl(QWidget):
 
     def _from_x(self, x: float):
         b = self._bar()
-        self.set_value(round((x - b.left()) / b.width() * self.SEGS) / self.SEGS)
+        self.set_value((x - b.left()) / b.width())
 
     def mousePressEvent(self, ev):
         x = ev.position().x()
@@ -645,14 +655,18 @@ class VolumeControl(QWidget):
             p.fillRect(x0 + 5 * u, y0 + 2 * u, u, 2 * u, ink)                  # sound waves
             if self.value > 0.5:
                 p.fillRect(x0 + 7 * u, y0 + 1 * u, u, 4 * u, ink)
-        b = self._bar()
-        gap = 2
-        sw = (b.width() - gap * (self.SEGS - 1)) / self.SEGS
-        lit = round(self.value * self.SEGS)
-        for i in range(self.SEGS):
-            h = b.height() * (0.45 + 0.55 * (i + 1) / self.SEGS)            # rising steps
-            seg = QRectF(b.left() + i * (sw + gap), b.bottom() - h, sw, h)
-            p.fillRect(seg, QColor(CYAN) if i < lit else QColor(40, 70, 90))
+        b = self._bar()                 # a plain slider: thin track, filled part, round knob
+        p.setRenderHint(QPainter.Antialiasing)
+        cy = b.center().y()
+        track = QRectF(b.left(), cy - 2, b.width(), 4)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(T["line"]))
+        p.drawRoundedRect(track, 2, 2)
+        kx = b.left() + b.width() * self.value
+        p.setBrush(QColor(T["fg"]))
+        p.drawRoundedRect(QRectF(b.left(), cy - 2, kx - b.left(), 4), 2, 2)
+        p.setBrush(QColor(T["hi"] if self.underMouse() else T["fg"]))
+        p.drawEllipse(QPointF(kx, cy), 5, 5)
         p.end()
 
 
@@ -963,6 +977,7 @@ class CRTOverlay(QWidget):
         self._bleed: QPixmap | None = None
         self._bleed_at = 0.0
         self._grabbing = False
+        self.still = False          # secret movie: no bleed/bloom (it left ghost frames)
         self._born = None
         self._idle = QTimer(self)
         self._idle.setInterval(83)              # ~12 fps is plenty for something this soft
@@ -988,7 +1003,11 @@ class CRTOverlay(QWidget):
         now = time.monotonic()
         if self._born is None:
             self._born = now
-        if now - self._bleed_at > self.BLEED_EVERY:
+        if self.still:
+            if self._bleed is not None or getattr(self, "_bloom", None) is not None:
+                self._bleed = self._bloom = None
+                self.update()
+        elif now - self._bleed_at > self.BLEED_EVERY:
             self._bleed_at = now
             self._bleed = self._grab_bleed()
             self._flick = self._flicker(now - self._born)
@@ -1622,7 +1641,7 @@ class KitWindow(MainWindow):
         self.crt = CRTOverlay(canvas)
         self.crt.raise_()
         # secret movie: a small close cross in the display's top-left corner
-        self._secret_x = place(PixelButton("×", "Stop the video (Esc)"), "secretClose")
+        self._secret_x = place(PixelButton("", "Stop the video (Esc)", icon="x"), "secretClose")
         self._secret_x.setObjectName("secretClose")
         self._secret_x.clicked.connect(self._secret_stop)
         self._secret_x.hide()
@@ -1951,6 +1970,8 @@ class KitWindow(MainWindow):
             self.canvas.set_movie(black)
             self._movie_ended = False
             self._movie_frame = None
+            self.crt.still = True
+            self.crt._bleed = self.crt._bloom = None
             self._secret_x.show()
             self._secret_x.raise_()
             self._secret_vol.show()
@@ -1995,6 +2016,9 @@ class KitWindow(MainWindow):
 
         def back():
             self.canvas.set_movie(None)
+            self.crt.still = False
+            self.crt._bleed = self.crt._bloom = None
+            self.crt.refresh()
             for wdg in getattr(self, "_secret_hidden", []):
                 wdg.show()
             self._secret_hidden = []

@@ -38,6 +38,9 @@ def probe(ff: str, path: str) -> tuple[int, int, float]:
     return w, h, float(fps[1]) if fps else 30.0
 
 
+MUSIC = 0.4     # the soundtrack plays at 40% (the slider scales that)
+
+
 class MoviePlayer:
     def __init__(self, path: str, on_frame, on_end, max_w: int = 720, volume: float = 1.0):
         self.path, self.on_frame, self.on_end, self.max_w = path, on_frame, on_end, max_w
@@ -57,7 +60,7 @@ class MoviePlayer:
         """Change the soundtrack volume while it plays (0..1)."""
         self.volume = max(0.0, min(1.0, v))
         if sys.platform == "win32":
-            sound.set_win_volume(self.volume)          # live
+            sound.set_win_volume(self.volume * MUSIC)          # live
             return
         # afplay/paplay can't change volume while playing: restart the sound at the same spot
         if self._vol_timer:
@@ -74,7 +77,7 @@ class MoviePlayer:
         os.close(fd)
         self._extra.append(part)
         subprocess.run([self._ff, "-v", "error", "-y", "-ss", f"{pos + 0.15:.3f}", "-i", self._wav,
-                        "-af", f"volume={self.volume:.2f}", part], stdin=subprocess.DEVNULL, **_no_window())
+                        "-af", f"volume={self.volume * MUSIC:.3f}", part], stdin=subprocess.DEVNULL, **_no_window())
         if not self._stop.is_set():
             sound.stop()
             sound.play_file(part)
@@ -102,11 +105,11 @@ class MoviePlayer:
             subprocess.run([ff, "-v", "error", "-y", "-i", self.path, "-vn", "-ac", "2", "-ar", "44100",
                             self._wav], stdin=subprocess.DEVNULL, **_no_window())
             first = self._wav
-            if sys.platform != "win32" and self.volume < 0.999:
+            if sys.platform != "win32":
                 fd, first = tempfile.mkstemp(prefix="vrg_saturn_", suffix=".wav")
                 os.close(fd)
                 self._extra.append(first)
-                subprocess.run([ff, "-v", "error", "-y", "-i", self._wav, "-af", f"volume={self.volume:.2f}",
+                subprocess.run([ff, "-v", "error", "-y", "-i", self._wav, "-af", f"volume={self.volume * MUSIC:.3f}",
                                 first], stdin=subprocess.DEVNULL, **_no_window())
             if self._stop.is_set():
                 return
@@ -116,7 +119,7 @@ class MoviePlayer:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 bufsize=w * h * 3 * 4, **_no_window())
             size = w * h * 3
-            sound.set_win_volume(self.volume)
+            sound.set_win_volume(self.volume * MUSIC)
             sound.play_file(first)
             t0 = self._t0 = time.monotonic()
             n = 0
