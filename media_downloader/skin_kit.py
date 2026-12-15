@@ -715,6 +715,39 @@ class KitCombo(QComboBox):
         super().showPopup()
 
 
+class Dimmer(QWidget):
+    """Darkens the app behind an open popup (like the web preview), only where the
+    window has pixels: the shell art plus the display."""
+
+    ALPHA = 150
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setGeometry(canvas.rect())
+        self._cache: QPixmap | None = None
+
+    def paintEvent(self, _ev):
+        dpr = self.devicePixelRatioF()
+        if self._cache is None or self._cache.devicePixelRatio() != dpr:
+            side = round(SIZE * dpr)
+            pm = QPixmap(side, side)
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.transparent)
+            q = QPainter(pm)
+            q.setRenderHint(QPainter.Antialiasing)
+            q.drawPixmap(0, 0, kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
+                                                         Qt.SmoothTransformation))
+            q.fillPath(SCREEN, Qt.black)
+            q.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            q.fillRect(QRectF(0, 0, SIZE, SIZE), QColor(0, 0, 0, self.ALPHA))
+            q.end()
+            self._cache = pm
+        p = QPainter(self)
+        p.drawPixmap(0, 0, self._cache)
+        p.end()
+
+
 class KitPopup(QDialog):
     """A popup window with truly round corners: the window itself is see-through and the
     panel is painted here (a stylesheet radius alone leaves square black window corners)."""
@@ -728,7 +761,23 @@ class KitPopup(QDialog):
     # a button that opens a popup plays only the page sounds (no click sound)
     def showEvent(self, ev):
         sound.play("click")
+        self._dim()
         super().showEvent(ev)
+
+    def _dim(self):
+        canvas = getattr(self.parent(), "canvas", None)
+        if canvas is None or getattr(self, "_dimmer", None) is not None:
+            return
+        self._dimmer = Dimmer(canvas)
+        self._dimmer.raise_()
+        self._dimmer.show()
+
+    def _undim(self):
+        d = getattr(self, "_dimmer", None)
+        self._dimmer = None
+        if d is not None:
+            d.hide()
+            d.deleteLater()
 
     def done(self, r):
         self._page_closed()
@@ -739,6 +788,7 @@ class KitPopup(QDialog):
         super().hideEvent(ev)
 
     def _page_closed(self):
+        self._undim()
         if not self._sounded:
             self._sounded = True
             sound.play("click")
