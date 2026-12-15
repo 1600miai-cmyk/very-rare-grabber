@@ -1049,7 +1049,7 @@ class CRTOverlay(QWidget):
         y = self._band_y(t)
         g = QLinearGradient(0, y - 60, 0, y + 60)
         g.setColorAt(0, QColor(220, 235, 255, 0))
-        g.setColorAt(0.5, QColor(220, 235, 255, 9))
+        g.setColorAt(0.5, QColor(220, 235, 255, 16))
         g.setColorAt(1, QColor(220, 235, 255, 0))
         p.fillRect(QRectF(0, y - 60, w, 120), g)
         # a breath of flicker, a few levels at most (changes with each full refresh)
@@ -1078,13 +1078,13 @@ class CRTOverlay(QWidget):
             return pm
         # aperture mask: faint red/green/blue phosphor columns
         for x in range(0, w, 3):
-            for i, c in enumerate(((255, 40, 60, 34), (40, 255, 120, 26), (60, 120, 255, 42))):   # the pixel grid
+            for i, c in enumerate(((255, 40, 60, 16), (40, 255, 120, 12), (60, 120, 255, 20))):   # the pixel grid
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
         # pixel grid: dark scanlines and dark columns, so the glass reads as little cells
-        scan = QColor(0, 0, 0, 105)
+        scan = QColor(0, 0, 0, 60)
         for y in range(0, h, 3):
             p.fillRect(QRectF(0, y + 2, w, 1), scan)
-        col = QColor(0, 0, 0, 85)
+        col = QColor(0, 0, 0, 34)
         for x in range(0, w, 3):
             p.fillRect(QRectF(x + 2, 0, 1, h), col)
         # faded phosphor haze: washes out every colour on the glass a little
