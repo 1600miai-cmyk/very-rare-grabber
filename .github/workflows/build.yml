@@ -1,14 +1,12 @@
 name: Build and release
 
-# Every push to main builds Windows, macOS and Linux; each one uploads its files to the
+# Started by hand only (Actions > Run workflow): builds Windows, macOS and Linux; each one uploads its files to the
 # GitHub release named after the version in media_downloader/__init__.py ("vX.Y.Z") as
 # soon as it is built, with build-<os>.txt holding the run number: installed apps compare
-# it with their own __build__, so every push is offered by the Update button.
+# it with their own __build__, so every published build is offered by the Update button.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 
 concurrency:
   group: release-${{ github.ref }}
