@@ -47,6 +47,16 @@ def schedule_removal(root: str, pid: int | None = None, verify: bool = True) -> 
     if verify and not looks_like_install(root):
         raise ValueError(f"Refusing to delete {root!r}: it doesn't look like this app's folder.")
     pid = pid or os.getpid()
+    unins = os.path.join(root, "unins000.exe")
+    if os.name == "nt" and os.path.isfile(unins):
+        # installed with the Setup: its own uninstaller removes the files, shortcuts and the
+        # "Apps" entry. It waits for this app to close (its mutex), so no helper script.
+        subprocess.Popen([unins, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/FROMAPP=1"],
+                         cwd=tempfile.gettempdir(),
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         close_fds=True)
+        return unins
     if os.name == "nt":
         script = os.path.join(tempfile.gettempdir(), f"vrg_uninstall_{pid}.bat")
         sys32 = r"%SystemRoot%\System32"
@@ -59,10 +69,6 @@ def schedule_removal(root: str, pid: int | None = None, verify: bool = True) -> 
                 f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
                 f'&& ({sys32}\\PING.EXE -n 2 127.0.0.1 >nul & goto wait)\r\n'
                 f'{sys32}\\PING.EXE -n 2 127.0.0.1 >nul\r\n'
-                # installed with the setup .exe: its uninstaller removes the files, shortcuts
-                # and the "Apps" entry. Don't also delete the folder ourselves: the user
-                # may already be reinstalling into it.
-                f'if exist "{root}\\unins000.exe" ("{root}\\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART & goto end)\r\n'
                 # a plain copy (zip): delete the folder, retrying while files are still locked
                 "set n=0\r\n"
                 ":del\r\n"

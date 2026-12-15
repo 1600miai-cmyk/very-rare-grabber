@@ -145,3 +145,29 @@ def test_setup_install_updates_with_setup(gh, monkeypatch):
     assert info["kind"] == "setup" and info["url"].endswith("/setup.exe")
     path = updater.download(info)
     assert path.endswith("VeryRareGrabber-Setup.exe") and open(path, "rb").read() == b"MZ!!"
+
+
+def test_setup_update_starts_setup_directly(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(updater, "_start", lambda cmd, cwd: started.append((cmd, cwd)))
+    setup = str(tmp_path / "VeryRareGrabber-Setup.exe")
+    assert updater._schedule_setup(str(tmp_path), setup, 1234) == setup
+    cmd, cwd = started[0]
+    assert cmd[0] == setup and "/VERYSILENT" in cmd and "/FROMAPP=1" in cmd   # no helper script
+    assert cwd == str(tmp_path)
+
+
+def test_cleanup_temp_keeps_recent(tmp_path, monkeypatch):
+    import os
+    import tempfile
+    import time
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    old, new, other = tmp_path / "vrg_update_old", tmp_path / "vrg_update_new", tmp_path / "keep_me"
+    for d in (old, new, other):
+        d.mkdir()
+        (d / "f").write_text("x")
+    past = time.time() - 7200
+    os.utime(old, (past, past))
+    os.utime(other, (past, past))
+    updater.cleanup_temp()
+    assert not old.exists() and new.exists() and other.exists()

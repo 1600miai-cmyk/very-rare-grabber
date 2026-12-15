@@ -9,7 +9,14 @@
 AppId={{6E0B7C1A-3F5D-4B8E-9C2A-7D1F0E4A5B66}
 AppName=Very Rare Grabber
 AppVersion={#AppVersion}
-AppPublisher=Very Rare Grabber
+AppPublisher=Very Rare
+AppPublisherURL=https://github.com/1600miai-cmyk/very-rare-grabber
+AppSupportURL=https://github.com/1600miai-cmyk/very-rare-grabber
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany=Very Rare
+VersionInfoDescription=Very Rare Grabber Setup
+VersionInfoProductName=Very Rare Grabber
+VersionInfoCopyright=Very Rare
 DefaultDirName={localappdata}\Programs\VeryRareGrabber
 DefaultGroupName=Very Rare Grabber
 DisableProgramGroupPage=yes
@@ -41,20 +48,38 @@ Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; 
 ; Start menu and taskbar pick up the new icon right away (also during silent updates)
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait skipifdoesntexist
 Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; the in-app Update runs this Setup silently with /FROMAPP=1: open the updated app at the end
+Filename: "{app}\VeryRareGrabber.exe"; Flags: nowait runasoriginaluser; Check: FromApp
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+// Started by the app itself (Update / Uninstall buttons): the app is closing on its own,
+// so give it a moment (it holds the VeryRareGrabberRunning mutex while open).
+function FromApp(): Boolean;
+begin
+  Result := ExpandConstant('{param:FROMAPP|0}') = '1';
+end;
+
 // A copy of the app that is still open (or a leftover hidden one) would lock its files
 // and Setup would stop with "file is already open": close it quietly first.
 procedure CloseRunningApp();
 var
-  Code: Integer;
+  Code, I: Integer;
 begin
+  if FromApp() then
+  begin
+    I := 0;
+    while CheckForMutexes('VeryRareGrabberRunning') and (I < 150) do
+    begin
+      Sleep(100);
+      I := I + 1;
+    end;
+  end;
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM VeryRareGrabber.exe', '',
        SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(700);
+  Sleep(500);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

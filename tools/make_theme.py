@@ -26,7 +26,7 @@ def main(src: str, out: str):
     im.save(os.path.join(out, "shell.png"), optimize=True)
     with open(LAYOUT) as f:
         layout = json.load(f)
-    for name in ("minimize", "close", "queue", "stats"):
+    for name in ("minimize", "close", "stats"):
         x, y, w, h = layout[name]
         im.crop((x, y, x + w, y + h)).save(os.path.join(out, name + ".png"))
     py = sys.executable

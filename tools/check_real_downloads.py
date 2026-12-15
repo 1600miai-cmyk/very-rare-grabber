@@ -12,10 +12,10 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from media_downloader.core import Downloader, Job, find_deno, find_ffmpeg  # noqa: E402
+from media_downloader.core import Downloader, Job, find_ffmpeg, find_js_runtime  # noqa: E402
 
 YOUTUBE = "https://www.youtube.com/watch?v=jNQXAC9IVRw"        # "Me at the zoo", 19 s
-X_POST = "https://x.com/NASA/status/1834246702534168871"         # public NASA video post
+X_POST = "https://x.com/SpaceX/status/2077785645645209727"       # public video post (yt-dlp test link)
 INSTAGRAM = "https://www.instagram.com/p/aye83DjauH/"              # public video (yt-dlp's own test link)
 
 CASES = [(YOUTUBE, "mp4", "1080p"), (YOUTUBE, "webm", "720p"), (YOUTUBE, "mp3", "192 kbps"),
@@ -25,7 +25,7 @@ CASES = [(YOUTUBE, "mp4", "1080p"), (YOUTUBE, "webm", "720p"), (YOUTUBE, "mp3", 
 
 
 def main(out: str):
-    print("ffmpeg:", find_ffmpeg(), "| deno:", find_deno(), flush=True)
+    print("ffmpeg:", find_ffmpeg(), "| js:", find_js_runtime(), flush=True)
     failed = 0
     for url, ext, q in CASES:
         d = tempfile.mkdtemp(dir=out)

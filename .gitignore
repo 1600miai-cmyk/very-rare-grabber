@@ -4,3 +4,4 @@ dist/
 __pycache__/
 *.spec
 *.pyc
+media_downloader/bin/
