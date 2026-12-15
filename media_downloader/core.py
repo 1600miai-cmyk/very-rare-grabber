@@ -25,7 +25,7 @@ def preload():
     import yt_dlp  # noqa: F401
     import yt_dlp.extractor  # noqa: F401  the extractor registry is the bulk of it
     find_ffmpeg()
-    find_deno()
+    find_js_runtime()
 
 
 def _cancelled() -> Exception:
@@ -92,7 +92,7 @@ class Job:
 
 
 # --------------------------------------------------------------------------- #
-# Tool discovery (ffmpeg + deno). Works from source and from a PyInstaller build.
+# Tool discovery (ffmpeg + JS runtime). Works from source and from a PyInstaller build.
 # --------------------------------------------------------------------------- #
 
 def _bundle_dir() -> Optional[str]:
@@ -115,21 +115,29 @@ def find_ffmpeg() -> Optional[str]:
         return None
 
 
+QJS = "qjs.exe" if os.name == "nt" else "qjs"
+
+
 @functools.lru_cache(maxsize=None)
-def find_deno() -> Optional[str]:
-    """yt-dlp needs a JavaScript runtime (Deno) for full YouTube support."""
-    exe = "deno.exe" if os.name == "nt" else "deno"
-    b = _bundle_dir()
-    if b and os.path.isfile(os.path.join(b, "bin", exe)):
-        return os.path.join(b, "bin", exe)
-    try:
-        import deno
-        p = deno.find_deno_bin()
-        if p and os.path.isfile(p):
-            return p
-    except Exception:
-        pass
-    return shutil.which("deno")
+def find_js_runtime() -> Optional[tuple[str, str]]:
+    """yt-dlp needs a JavaScript runtime for full YouTube support. The app ships
+    QuickJS-ng (2 MB); a source checkout can also use tools/get_qjs.py or Deno.
+    Returns (yt-dlp runtime name, path) or None."""
+    places = [os.path.join(b, "bin") for b in (_bundle_dir(),) if b]
+    places.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin"))
+    for d in places:
+        if os.path.isfile(os.path.join(d, QJS)):
+            return "quickjs", os.path.join(d, QJS)
+    for name, exe in (("quickjs", "qjs"), ("deno", "deno")):
+        p = shutil.which(exe)
+        if p:
+            return name, p
+    return None
+
+
+def js_runtime_opts() -> dict:
+    rt = find_js_runtime()
+    return {"js_runtimes": {rt[0]: {"path": rt[1]}}} if rt else {}
 
 
 def default_download_dir() -> str:
@@ -162,9 +170,7 @@ def build_ydl_opts(job: Job, workdir: str, ffmpeg: Optional[str]) -> dict:
     }
     if ffmpeg:
         opts["ffmpeg_location"] = ffmpeg
-    deno = find_deno()
-    if deno:
-        opts["js_runtimes"] = {"deno": {"path": deno}}
+    opts.update(js_runtime_opts())
     if job.cookies_browser and job.cookies_browser != "None":
         opts["cookiesfrombrowser"] = (job.cookies_browser,)
 
@@ -324,6 +330,14 @@ class Downloader:
 
     def run(self) -> str:
         """Returns the path of the final file. Raises on failure / cancel."""
+        try:
+            return self._run()
+        except Exception as e:
+            if "unable to obtain file audio codec" in str(e):
+                raise RuntimeError("This video has no sound, so there is no audio to save.") from e
+            raise
+
+    def _run(self) -> str:
         job = self.job
         ffmpeg = find_ffmpeg()
         if not ffmpeg:

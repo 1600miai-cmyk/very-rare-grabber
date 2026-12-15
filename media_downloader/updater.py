@@ -251,29 +251,36 @@ def _start(cmd: list[str], cwd: str):
 
 
 def _schedule_setup(root: str, setup: str, pid: int) -> str:
-    """Windows Setup install: wait for the app to quit, run the new Setup silently (it
-    waits for its own installer to finish), then start the updated app."""
-    exe = os.path.join(root, APP_EXE + ".exe")
-    script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.bat")
-    sys32 = r"%SystemRoot%\System32"
-    ping = f"{sys32}\\PING.EXE -n 2 127.0.0.1 >nul"
-    with open(script, "w", encoding="mbcs", errors="replace") as f:
-        f.write(
-            "@echo off\r\n"
-            ":wait\r\n"
-            f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
-            f"&& ({ping} & goto wait)\r\n"
-            f"{ping}\r\n"
-            f'"{setup}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NOCANCEL\r\n'
-            f'start "" "{exe}"\r\n'
-            f'del "{setup}"\r\n'
-            'del "%~f0"\r\n'
-        )
-    subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(), env=child_env(),
-                     creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     close_fds=True)
-    return script
+    """Windows Setup install: start the new Setup silently and let the app quit. Setup waits
+    for the app to close (its VeryRareGrabberRunning mutex), installs, then reopens it.
+    No helper scripts: a downloaded program run by a hidden batch file looks like malware
+    to antivirus heuristics."""
+    _start([setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/NOCANCEL", "/FROMAPP=1"],
+           os.path.dirname(setup))
+    return setup
+
+
+def cleanup_temp() -> None:
+    """Remove what earlier updates left in the temp folder (old Setup downloads)."""
+    import time
+    tmp = tempfile.gettempdir()
+    try:
+        names = os.listdir(tmp)
+    except OSError:
+        return
+    for name in names:
+        if not name.startswith(("vrg_update_", "mdl_")):
+            continue
+        path = os.path.join(tmp, name)
+        try:
+            if time.time() - os.path.getmtime(path) < 3600:
+                continue                                   # maybe still in use
+            if os.path.isdir(path):
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                os.remove(path)
+        except OSError:
+            pass
 
 
 def _schedule_swap(root: str, new_root: str, pid: int) -> str:

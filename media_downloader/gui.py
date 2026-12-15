@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from .core import (BROWSERS, FORMATS, GIF_FPS, VIDEO_EXTS, Downloader, Job,
-                   default_download_dir, find_deno, find_ffmpeg, qualities_for)
+                   default_download_dir, find_ffmpeg, find_js_runtime, qualities_for)
 
 COL_TITLE, COL_FORMAT, COL_STATUS, COL_PROGRESS = range(4)
 
@@ -319,9 +319,9 @@ class MainWindow(QMainWindow):
 
     def _check_tools(self):
         ff = find_ffmpeg()
-        dn = find_deno()
+        dn = find_js_runtime()
         bits = [f"ffmpeg: {'found' if ff else 'MISSING'}",
-                f"JS runtime (Deno): {'found' if dn else 'missing, some YouTube formats may be unavailable'}"]
+                f"JS runtime: {dn[0] if dn else 'missing, some YouTube formats may be unavailable'}"]
         self.footer.setText("   ·   ".join(bits) + "   ·   Only download content you have the rights to.")
         if not ff:
             QMessageBox.warning(self, "ffmpeg missing",
@@ -589,10 +589,26 @@ def exit_code(code: int) -> None:
     sys.exit(code)
 
 
+_MUTEX = None
+
+
+def hold_running_mutex():
+    """Windows: a named mutex held while the app is open, so the Setup / uninstaller started
+    by the Update and Uninstall buttons can wait for it to close instead of killing it."""
+    global _MUTEX
+    if os.name == "nt" and _MUTEX is None:
+        try:
+            import ctypes
+            _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "VeryRareGrabberRunning")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def main():
     from .elevation import drop_admin_or_continue
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
         return
+    hold_running_mutex()
     # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
     set_kit_scale(sys.argv)
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
@@ -605,24 +621,6 @@ def main():
         app.setWindowIcon(QIcon(icon_path))
     if "--classic" in sys.argv:
         w = MainWindow()
-    elif "--kitty" in sys.argv:
-        from .skin import SkinnedWindow
-        w = SkinnedWindow()
-    elif "--chrome" in sys.argv:
-        from .skin_idol import IdolWindow
-        w = IdolWindow()
-    elif "--aero" in sys.argv:
-        from .skin_aero import AeroWindow
-        w = AeroWindow()
-    elif "--y2k" in sys.argv:
-        from .skin_y2k import Y2KWindow
-        w = Y2KWindow()
-    elif "--cartoon" in sys.argv:
-        from .skin_cartoon import CartoonWindow
-        w = CartoonWindow()
-    elif "--wig" in sys.argv:
-        from .skin_wig import WigWindow
-        w = WigWindow()
     else:
         w = None
     cursor = make_cursor(app)                   # the artist's pixel leek, as drawn
@@ -649,8 +647,8 @@ def _selftest(win, out_path: str):
     except Exception as e:  # noqa: BLE001
         report["yt_dlp"] = repr(e)
     flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
-    ff, dn = find_ffmpeg(), find_deno()
-    report["ffmpeg"], report["deno"] = ff, dn
+    ff, rt = find_ffmpeg(), find_js_runtime()
+    report["ffmpeg"], report["js"] = ff, rt
     try:
         enc = subprocess.run([ff, "-hide_banner", "-encoders"], capture_output=True, text=True,
                              timeout=30, **flags).stdout
@@ -661,11 +659,21 @@ def _selftest(win, out_path: str):
         report["https"] = "https" in prot.split()
     except Exception as e:  # noqa: BLE001
         report["encoders"] = repr(e)
-    try:
-        report["deno_ok"] = subprocess.run([dn, "--version"], capture_output=True, timeout=60,
-                                           **flags).returncode == 0
+    try:   # YouTube's challenge solver scripts are bundled
+        from yt_dlp_ejs.yt.solver import core, lib
+        report["ejs"] = len(core()) > 1000 and len(lib()) > 1000
     except Exception as e:  # noqa: BLE001
-        report["deno_ok"] = repr(e)
+        report["ejs"] = repr(e)
+    try:   # the bundled JS runtime really runs JavaScript
+        import tempfile
+        js = os.path.join(tempfile.mkdtemp(), "t.js")
+        with open(js, "w") as f:
+            f.write("console.log(6 * 7)")
+        args = [rt[1], "--script", js] if rt[0] == "quickjs" else [rt[1], "run", js]
+        out = subprocess.run(args, capture_output=True, text=True, timeout=60, **flags).stdout
+        report["js_ok"] = out.strip() == "42"
+    except Exception as e:  # noqa: BLE001
+        report["js_ok"] = repr(e)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1)
     os._exit(0)

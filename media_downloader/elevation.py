@@ -39,7 +39,7 @@ def drop_admin_or_continue() -> bool:
         if getattr(sys, "frozen", False):
             target = sys.executable
         else:
-            return False                       # source runs: run.bat starts it normally
+            return False                       # source runs start normally
         subprocess.Popen(["explorer.exe", target])
         return True
     except Exception:  # noqa: BLE001

@@ -1,7 +1,7 @@
 """The Very Rare design (default): the glossy round head from the design kit.
 
 The shell artwork, button crops and positions come straight from the kit (media_downloader/kit/,
-made by tools/make_kit_assets.py). Every control sits inside the dark display; the lower rim
+made by tools/make_theme.py). Every control sits inside the dark display; the lower rim
 stays empty and, like the hair, drags the window.
 """
 from __future__ import annotations
@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 
 from .core import BROWSERS, FORMATS, GIF_FPS
 from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow
-from .skin import load_fonts
 from . import sound
 
 KIT = os.path.join(os.path.dirname(__file__), "kit")
@@ -987,7 +986,6 @@ class KitWindow(MainWindow):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_NoSystemBackground)
-        load_fonts()
         mono = load_pixel_font()
         self._mono = mono
         from .gui import app_size
@@ -2173,29 +2171,20 @@ class Swoop(Motion):
 def launch(app, make_window):
     """Load everything with nothing on screen, then show the finished window in one go
     and switch its display on. Returns the window."""
-    from PySide6.QtCore import QEventLoop
-
     from .core import preload
 
-    ready = threading.Event()
-
+    # The window doesn't wait for the download engine: yt-dlp (and the ffmpeg / JS lookups)
+    # warms up in the background once the opening motion and the screen switch-on are over,
+    # so it never steals frames from them. A download started earlier just imports it.
     def warm():
-        try:
-            preload()               # yt-dlp + extractors, ffmpeg and Deno lookups
-        finally:
-            ready.set()
-
-    threading.Thread(target=warm, daemon=True).start()
-    win = make_window()             # built (hidden) while the engine warms up
+        def work():
+            preload()
+            from .updater import cleanup_temp
+            cleanup_temp()                  # old update downloads
+        threading.Thread(target=work, daemon=True).start()
+    win = make_window()
     win.ensurePolished()
     win.grab()                      # lays out and paints every widget once, off screen
-    loop = QEventLoop()
-    poll = QTimer()
-    poll.timeout.connect(lambda: ready.is_set() and loop.quit())
-    poll.start(15)
-    if not ready.is_set():
-        loop.exec()
-    poll.stop()
     scr = app.primaryScreen().availableGeometry()
     win.move(scr.center() - win.rect().center())
     spot = str(win.settings.value("ui/center", ""))   # after a size change: same place
@@ -2221,6 +2210,7 @@ def launch(app, make_window):
         win.show()
         win._booting = False
         power.start()               # ...and its screen switches on
+        QTimer.singleShot(1500, warm)
         if handoff:
             win.settings.setValue("ui/handoff", handoff)   # the old copy can go now
             win.settings.sync()

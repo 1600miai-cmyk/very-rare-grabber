@@ -11,24 +11,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 
 
-@pytest.mark.parametrize("skin,fmt", [("kit", "MP4 (video)"), ("kit", "GIF (animated)"), ("wig", "MP3 (audio)"), ("wig", "GIF (animated)"), ("cartoon", "MP3 (audio)"), ("y2k", "MP3 (audio)"), ("aero", "MP3 (audio)"),
-                                      ("idol", "MP3 (audio)"), ("kitty", "MP4 (video)")])
-def test_skinned_window_download(server, tmp_path, skin, fmt):
+@pytest.mark.parametrize("fmt", ["MP4 (video)", "MP3 (audio)", "GIF (animated)"])
+def test_skinned_window_download(server, tmp_path, fmt):
     app = QApplication.instance() or QApplication([])
-    if skin == "kit":
-        from media_downloader.skin_kit import KitWindow as Win
-    elif skin == "wig":
-        from media_downloader.skin_wig import WigWindow as Win
-    elif skin == "cartoon":
-        from media_downloader.skin_cartoon import CartoonWindow as Win
-    elif skin == "y2k":
-        from media_downloader.skin_y2k import Y2KWindow as Win
-    elif skin == "aero":
-        from media_downloader.skin_aero import AeroWindow as Win
-    elif skin == "idol":
-        from media_downloader.skin_idol import IdolWindow as Win
-    else:
-        from media_downloader.skin import SkinnedWindow as Win
+    from media_downloader.skin_kit import KitWindow as Win
     w = Win()
     w.settings.clear()
     w.show()

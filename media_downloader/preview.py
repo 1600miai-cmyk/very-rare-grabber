@@ -8,7 +8,7 @@ import subprocess
 import threading
 from typing import Callable, Optional
 
-from .core import _no_window_kwargs, find_deno, find_ffmpeg
+from .core import _no_window_kwargs, find_ffmpeg, js_runtime_opts
 
 PREVIEW_FORMAT = "bv*[height<=480]/b[height<=480]/wv*/w/b"
 
@@ -17,9 +17,7 @@ def resolve(url: str) -> dict:
     """Stream URL, headers and thumbnail for the first video at `url` (no download)."""
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
             "format": PREVIEW_FORMAT, "playlist_items": "1"}
-    deno = find_deno()
-    if deno:
-        opts["js_runtimes"] = {"deno": {"path": deno}}
+    opts.update(js_runtime_opts())
     import yt_dlp
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
