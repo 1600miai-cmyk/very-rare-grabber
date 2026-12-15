@@ -65,7 +65,7 @@ def px(v: float) -> int:
 # Inside the display: a tighter layout in window pixels (the display spans x 115-607, y 190-551).
 # Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
 SCREEN_LAYOUT = {
-    "title": (122, 190, 476, 31),
+    "title": (122, 201, 476, 31),
     "url": (122, 244, 378, 38), "paste": (506, 244, 92, 38),
     "format": (122, 288, 235, 38), "quality": (363, 288, 235, 38),
     "saveLabel": (124, 332, 60, 36), "destination": (188, 332, 352, 36), "browse": (546, 332, 52, 36),
