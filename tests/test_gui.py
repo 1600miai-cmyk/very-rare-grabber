@@ -207,12 +207,11 @@ def test_kit_launch_shows_finished_window_then_powers_on_screen():
 
 def test_kit_status_while_downloading(server, tmp_path):
     app = QApplication.instance() or QApplication([])
-    from media_downloader.skin_kit import EATING
     w = _kit(app)
     w.out_edit.setText(str(tmp_path))
     w.url_edit.setText(server)
     w.download_btn.click()
-    assert w.name_label.text() == EATING
+    assert w.name_label.isHidden() and not w.bar.faded    # no text: only the bar fills
     _wait(app, lambda: not w.busy)
     _done(w, app)
 
