@@ -755,6 +755,133 @@ class CRTOverlay(QWidget):
         self.setGeometry(box)
         self._path = SCREEN.translated(-box.x(), -box.y())
         self._cache: QPixmap | None = None
+        # idle life on a switched-on tube: text bleed, a slow refresh band, a faint flicker
+        self._bleed: QPixmap | None = None
+        self._bleed_at = 0.0
+        self._grabbing = False
+        self._born = None
+        self._idle = QTimer(self)
+        self._idle.setInterval(83)              # ~12 fps is plenty for something this soft
+        self._idle.timeout.connect(self._tick)
+        if not OLED:
+            self._idle.start()
+
+    IDLE_BAND_S = 7.0       # seconds for the refresh band to roll top to bottom
+    BLEED_EVERY = 0.9       # seconds between fresh looks at what's on screen
+
+    def _tick(self):
+        import time
+        win = self.window()
+        if not self.isVisible() or not win.isVisible() or win.isMinimized() or win.windowOpacity() < 0.5:
+            return
+        from PySide6.QtGui import QGuiApplication
+        if QGuiApplication.platformName() != "offscreen" and not win.isActiveWindow():
+            return                      # in the background: the tube holds still, no CPU
+        now = time.monotonic()
+        if self._born is None:
+            self._born = now
+        if now - self._bleed_at > self.BLEED_EVERY:
+            self._bleed_at = now
+            self._bleed = self._grab_bleed()
+            self._flick = self._flicker(now - self._born)
+            self.update()               # the whole glass, a couple of times a second
+            return
+        # in between, only the strip the refresh band moves through
+        from PySide6.QtCore import QRect
+        y = self._band_y(now - self._born)
+        self.update(QRect(0, round(y - 70), self.width(), 150))
+
+    def _band_y(self, t: float) -> float:
+        return (t % self.IDLE_BAND_S) / self.IDLE_BAND_S * (self.height() + 120) - 60
+
+    @staticmethod
+    def _flicker(t: float) -> int:
+        import math
+        return max(0, round(3 + 2 * math.sin(t * 7.3) + 1.5 * math.sin(t * 17.9)))
+
+    def _grab_bleed(self) -> QPixmap | None:
+        """What the display shows right now, turned into phosphor bleed: a soft glow plus a
+        red ghost to the right and a blue one to the left, like light spilling on old glass."""
+        parent = self.parentWidget()
+        if parent is None:
+            return None
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QRegion
+        dpr = self.devicePixelRatioF()
+        W, H = round(self.width() * dpr), round(self.height() * dpr)
+        src = QPixmap(W, H)
+        src.setDevicePixelRatio(dpr)
+        src.fill(Qt.black)
+        self._grabbing = True
+        try:
+            parent.render(src, QPoint(), QRegion(self.geometry()), QWidget.DrawChildren)
+        finally:
+            self._grabbing = False
+        w, h = self.width(), self.height()
+        # bright pass: multiply the picture by itself twice, so the dark tube drops to ~black
+        # and only text, outlines and lit pixels are left to bleed
+        for _ in range(2):
+            q = QPainter(src)
+            q.setCompositionMode(QPainter.CompositionMode_Multiply)
+            q.drawPixmap(0, 0, QPixmap(src))
+            q.end()
+        out = QPixmap(W, H)
+        out.setDevicePixelRatio(dpr)
+        out.fill(Qt.black)
+        p = QPainter(out)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        small = src.scaled(max(1, W // 4), max(1, H // 4), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        glow = small.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        glow.setDevicePixelRatio(dpr)
+        p.setOpacity(0.36)
+        p.drawPixmap(0, 0, glow)
+        for dx, tint in ((1.5, QColor(255, 70, 90)), (-1.5, QColor(70, 150, 255))):
+            ghost = QPixmap(src)
+            q = QPainter(ghost)
+            q.setCompositionMode(QPainter.CompositionMode_Multiply)
+            q.fillRect(QRectF(0, 0, w, h), tint)
+            q.end()
+            p.setOpacity(0.24)
+            p.drawPixmap(QPointF(dx, 0), ghost)
+        p.end()
+        # keep it inside the mouth and off the shell art
+        clip = QPixmap(W, H)
+        clip.setDevicePixelRatio(dpr)
+        clip.fill(Qt.transparent)
+        q = QPainter(clip)
+        q.setRenderHint(QPainter.Antialiasing)
+        q.setClipPath(self._path)
+        q.drawPixmap(0, 0, out)
+        self._under_art(q, dpr)
+        q.end()
+        return clip
+
+    def _paint_idle(self, p: QPainter):
+        import math
+        import time
+        if self._born is None:
+            return
+        t = time.monotonic() - self._born
+        w, h = self.width(), self.height()
+        if self._bleed is not None:
+            p.save()
+            p.setCompositionMode(QPainter.CompositionMode_Screen)
+            p.drawPixmap(0, 0, self._bleed)
+            p.restore()
+        p.save()
+        p.setClipPath(self._path)
+        # slow refresh band rolling down the tube
+        from PySide6.QtGui import QLinearGradient
+        y = self._band_y(t)
+        g = QLinearGradient(0, y - 60, 0, y + 60)
+        g.setColorAt(0, QColor(220, 235, 255, 0))
+        g.setColorAt(0.5, QColor(220, 235, 255, 9))
+        g.setColorAt(1, QColor(220, 235, 255, 0))
+        p.fillRect(QRectF(0, y - 60, w, 120), g)
+        # a breath of flicker, a few levels at most (changes with each full refresh)
+        p.fillRect(QRectF(0, 0, w, h), QColor(230, 240, 255, getattr(self, "_flick", 3)))
+        p.restore()
 
     def _render(self, dpr: float) -> QPixmap:
         pm = QPixmap(round(self.width() * dpr), round(self.height() * dpr))
@@ -824,9 +951,13 @@ class CRTOverlay(QWidget):
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
+        if self._grabbing:              # being looked at for the bleed: show nothing
+            return
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
             self._cache = self._render(dpr)
         p = QPainter(self)
+        if not OLED:
+            self._paint_idle(p)
         p.drawPixmap(0, 0, self._cache)
         p.end()
 
