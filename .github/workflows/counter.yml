@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["counter/**"]
+    paths: ["counter/**", ".github/workflows/counter.yml"]
 
 jobs:
   deploy:
@@ -16,6 +16,20 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      - name: workers.dev address (made once, on the first deploy)
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/subdomain"
+          sub=$(curl -s -H "Authorization: Bearer $TOKEN" "$api" | jq -r '.result.subdomain // empty')
+          for name in veryraregrabber veryrare-grabber vrgrabber-$RANDOM; do
+            [ -n "$sub" ] && break
+            sub=$(curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H "content-type: application/json" \
+                  -d "{\"subdomain\":\"$name\"}" "$api" | jq -r '.result.subdomain // empty')
+          done
+          [ -n "$sub" ] || { echo "could not get a workers.dev subdomain"; exit 1; }
+          echo "COUNTER_URL=https://very-rare-grabber-users.$sub.workers.dev"
       - name: Deploy
         working-directory: counter
         env:
