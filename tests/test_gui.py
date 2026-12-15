@@ -516,3 +516,19 @@ def test_kit_card_stays_above_hovered_buttons():
     c = SCREEN.boundingRect().center()
     assert abs(card.geometry().center().x() - c.x()) <= 2 and abs(card.geometry().center().y() - c.y()) <= 2
     _done(w, app)
+
+
+def test_kit_popups_have_round_see_through_corners():
+    """Popups paint their own rounded panel on a see-through window: no square black corners."""
+    from PySide6.QtCore import Qt
+    from media_downloader.skin_kit import KitPopup
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    d, _lay = w._popup("Info")
+    assert isinstance(d, KitPopup) and d.testAttribute(Qt.WA_TranslucentBackground)
+    d.resize(200, 120)
+    img = d.grab().toImage()
+    assert img.pixelColor(1, 1).alpha() == 0                 # corner: nothing painted
+    assert img.pixelColor(100, 60).alpha() == 255            # middle: the panel
+    d.close()
+    _done(w, app)
