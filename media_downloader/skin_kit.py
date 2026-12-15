@@ -76,10 +76,10 @@ SCREEN_LAYOUT = {
     "filename": (132, 429, 290, 24), "stat": (400, 429, 188, 24),
     "size": (124, 477, 200, 22), "percent": (328, 477, 100, 22), "speed": (400, 477, 196, 22),
     "cancel": (158, 466, 196, 36), "openFolder": (362, 466, 200, 36),
-    "update": (176, 504, 160, 26),          # centred under CANCEL
+    "update": (176, 511, 160, 26),          # centred under CANCEL
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (382, 504, 160, 26),       # centred under OPEN FOLDER
+    "uninstall": (382, 511, 160, 26),       # centred under OPEN FOLDER
 }
 PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
                                    # (tools/make_solid_font.py): the CRT overlay draws the scanlines
