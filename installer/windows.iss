@@ -2,7 +2,7 @@
 ; Installs for the current user only (no admin prompt), so the in-app Update button can
 ; replace the app's files later.
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "2.0.0"
 #endif
 
 [Setup]

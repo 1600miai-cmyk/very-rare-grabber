@@ -18,6 +18,8 @@ def trace(path: str, n: int = 240, grow: float = 1.5):
     lum = a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11
     # the mouth: dark opaque pixels, or (newer shells) the see-through hole and its soft inner shadow
     dark = ((a[..., 3] > 200) & (lum < 60)) | (a[..., 3] < 250)
+    if a[CY, CX, 3] < 10:          # see-through mouth: its edge is where the art starts
+        dark = a[..., 3] < 250     # (a black shell, OLED, must not join the mouth)
     yy, xx = np.mgrid[:dark.shape[0], :dark.shape[1]]
     for (bx, by), r in BUTTONS:
         dark &= (xx - bx) ** 2 + (yy - by) ** 2 > r * r

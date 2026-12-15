@@ -24,8 +24,15 @@ def main():
     cx, cy, r = 67.5, 67, 49                           # inner face of the ring
     yy, xx = np.mgrid[:h, :w]
     face = (xx - cx) ** 2 + (yy - cy) ** 2 < r * r
-    lum = a[..., :3] @ [0.3, 0.59, 0.11]
-    icon = face & (lum < 150)
+    # the face colour (most of the face) and the icon (whatever stands out from it), so it
+    # works for black icons on a light face and light icons on a black face (OLED)
+    ring = face & ((xx - cx) ** 2 + (yy - cy) ** 2 > (r - 6) ** 2)
+    bg = np.median(a[ring][:, :3], axis=0)
+    dist = np.linalg.norm(a[..., :3] - bg, axis=2)
+    icon = face & (dist > 90)
+    ink = tuple(int(v) for v in np.median(a[icon][:, :3], axis=0)) if icon.any() else (8, 14, 16)
+    if np.mean(ink) < 60:
+        ink = (8, 14, 16)              # the black of the other shells' icons
     icon = ndimage.binary_dilation(icon, iterations=2) & face
     out = a.copy()
     # diffuse the surrounding face colours into the hole (repeated local averaging)
@@ -53,7 +60,7 @@ def main():
         (px, py), rr = P(x, y), r * k * S
         d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=255)
     mask = m.resize((w, h), Image.LANCZOS)
-    img.paste(Image.new("RGBA", (w, h), (8, 14, 16, 255)), (0, 0), mask)
+    img.paste(Image.new("RGBA", (w, h), (*ink, 255)), (0, 0), mask)
     img.save(os.path.join(KIT, "info.png"))
 
 

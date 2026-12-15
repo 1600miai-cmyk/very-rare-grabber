@@ -100,8 +100,11 @@ def test_kit_idle_and_inline_errors():
     _done(w, app)
 
 
-def test_kit_running_then_done(server, tmp_path):
+def test_kit_running_then_done(server, tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
+    from media_downloader import sound
+    played = []
+    monkeypatch.setattr(sound, "play", lambda name: played.append(name))
     w = _kit(app)
     w.out_edit.setText(str(tmp_path))
     w.url_edit.setText(server)
@@ -117,6 +120,8 @@ def test_kit_running_then_done(server, tmp_path):
     assert w.percent_label.text() == "" and w.size_label.text() == ""
     assert w.bar.value() == 100
     assert int(w.settings.value("stats/count", 0)) == 1
+    assert played == ["download", "complete"]     # disc on start, chime when it's done
+    assert os.path.isfile(os.path.join(sound.HERE, "complete.wav"))
     _done(w, app)
 
 
@@ -434,7 +439,7 @@ def test_kit_popups_close_on_outside_click():
     w.close()
 
 
-@pytest.mark.parametrize("theme", ["Default", "TETO"])
+@pytest.mark.parametrize("theme", ["Default", "TETO", "OLED", "EMO"])
 def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
     """Each theme builds from its own art, its display outline fits its shell, and a real
     download runs through to COMPLETED !"""
@@ -444,8 +449,8 @@ def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
     w = _kit(app)
     try:
         assert w.theme == theme and skin_kit.THEME == theme
-        assert skin_kit.ART_DIR.endswith("teto") == (theme == "TETO")
-        assert theme.lower() in skin_kit.EATING or (theme == "Default" and "miku" in skin_kit.EATING)
+        assert skin_kit.ART_DIR.endswith(theme.lower()) or theme == "Default"
+        assert skin_kit.EATING.startswith(skin_kit.THEME_NAMES[theme])
         box = skin_kit.SCREEN.boundingRect()
         assert 85 < box.left() < 130 and 160 < box.top() < 200 and 590 < box.right() < 650
         for b in (w.min_btn, w.close_btn, w.info_btn, w.stats_btn):
@@ -462,3 +467,27 @@ def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
         skin_kit.set_theme("Default")
         w.settings.clear()
         w.close()
+
+
+def test_close_while_worker_stuck_does_not_abort(monkeypatch, tmp_path):
+    """A download stuck in a network call when the window closes: the app must not abort."""
+    import gc
+    import threading
+    app = QApplication.instance() or QApplication([])
+    from media_downloader import core, gui
+    release = threading.Event()
+    monkeypatch.setattr(core.Downloader, "run", lambda self: release.wait(10) or "")
+    w = _kit(app)
+    w.out_edit.setText(str(tmp_path))
+    w.url_edit.setText("http://127.0.0.1:9/video")
+    w.download_btn.click()
+    _wait(app, lambda: w.worker.current is not None, 10)
+    w._skip_close_confirm = True
+    w.close()                                    # worker can't stop within 3 s
+    assert any(t is w.thread for t, _ in gui.LINGERING)
+    del w
+    gc.collect()                                 # the window goes; the thread object stays
+    app.processEvents()
+    release.set()
+    t, _ = gui.LINGERING[-1]
+    assert t.wait(5000)

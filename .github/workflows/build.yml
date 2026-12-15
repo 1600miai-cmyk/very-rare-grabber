@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -X faulthandler -m pytest -v -rfE --tb=short --junitxml=report.xml -p no:cacheprovider
+          python -X faulthandler -m pytest -v -rfE --tb=short --junitxml=report.xml -p no:cacheprovider -o faulthandler_timeout=120
           c=$?
           if [ $c -ne 0 ]; then python -c "
           import xml.etree.ElementTree as E
