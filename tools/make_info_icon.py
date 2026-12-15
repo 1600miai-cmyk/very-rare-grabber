@@ -1,4 +1,4 @@
-"""Make kit/info.png: the queue button crop with its document icon swapped for an "i".
+"""Make kit/info.png: the queue button crop with its document icon swapped for Tom's logo.
 
     python tools/make_info_icon.py
 The button face is rebuilt from the surrounding face pixels (normalized blur), then a black
@@ -30,19 +30,24 @@ def main():
             blur = ndimage.uniform_filter(out[..., c], 3)
             out[..., c] = np.where(icon, blur, a[..., c])
     img = Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA")
-    # flat black pictogram of the XP-era info badge: a black disc with a serif "i" cut out,
-    # same ink as the shell's other icons
+    # Tom's logo (molecule: hub + four balls on sticks), redrawn as clean vectors in the
+    # same black ink as the shell's other icons. Coordinates measured from his image.
+    HUB, NODES = (224, 222, 52), [(224, 57, 37), (421, 153, 97), (59, 267, 41), (224, 422, 94)]
+    STICK = 26
+    x_min, x_max, y_min, y_max = 18, 518, 20, 516
+    k = 66 / (x_max - x_min)                                # logo width on the button (crop px)
     S = 4
     W, H = w * S, h * S
-    R = 30 * S
-    X, Y = cx * S, cy * S
     m = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(m)
-    d.ellipse([X - R, Y - R, X + R, Y + R], fill=255)
-    d.ellipse([X - 5.4 * S, Y - 22 * S, X + 5.4 * S, Y - 11.2 * S], fill=0)        # dot
-    d.rectangle([X - 4.8 * S, Y - 6 * S, X + 4.8 * S, Y + 15 * S], fill=0)          # stem
-    d.rectangle([X - 9.5 * S, Y - 7 * S, X + 4.8 * S, Y - 2.6 * S], fill=0)         # top serif
-    d.rectangle([X - 10 * S, Y + 13 * S, X + 10 * S, Y + 18 * S], fill=0)           # base
+    ox = cx - (x_min + x_max) / 2 * k + 1                   # centre the logo on the face
+    oy = cy - (y_min + y_max) / 2 * k
+    P = lambda x, y: ((ox + x * k) * S, (oy + y * k) * S)   # noqa: E731
+    for x, y, r in NODES:
+        d.line([P(HUB[0], HUB[1]), P(x, y)], fill=255, width=round(STICK * k * S))
+    for x, y, r in [HUB, *NODES]:
+        (px, py), rr = P(x, y), r * k * S
+        d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=255)
     mask = m.resize((w, h), Image.LANCZOS)
     img.paste(Image.new("RGBA", (w, h), (8, 14, 16, 255)), (0, 0), mask)
     img.save(os.path.join(KIT, "info.png"))
