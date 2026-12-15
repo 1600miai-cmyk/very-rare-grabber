@@ -736,8 +736,10 @@ class Dimmer(QWidget):
             pm.fill(Qt.transparent)
             q = QPainter(pm)
             q.setRenderHint(QPainter.Antialiasing)
-            q.drawPixmap(0, 0, kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
-                                                         Qt.SmoothTransformation))
+            shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
+                                               Qt.SmoothTransformation)
+            shell.setDevicePixelRatio(dpr)  # else a scaled screen (Windows 125%, app size) misplaces it
+            q.drawPixmap(0, 0, shell)
             q.fillPath(SCREEN, Qt.black)
             q.setCompositionMode(QPainter.CompositionMode_SourceIn)
             q.fillRect(QRectF(0, 0, SIZE, SIZE), QColor(0, 0, 0, self.ALPHA))
