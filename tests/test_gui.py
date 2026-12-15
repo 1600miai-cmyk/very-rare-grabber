@@ -139,7 +139,7 @@ def test_kit_cancel(server, tmp_path):
     app = QApplication.instance() or QApplication([])
     w = _kit(app)
     w.out_edit.setText(str(tmp_path))
-    w.url_edit.setText(server)
+    w.url_edit.setText(server.replace("/clip.mp4", "/slow/clip.mp4"))   # slow: Cancel lands mid-way
     w.download_btn.click()
     _wait(app, lambda: w.worker.current is not None, 20)
     w.cancel_btn.click()
