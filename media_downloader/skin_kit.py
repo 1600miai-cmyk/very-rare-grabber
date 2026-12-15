@@ -73,6 +73,7 @@ def load_pixel_font() -> str:
 
 
 TITLE_TEXT = "VERY RARE GRABBER"
+TITLE_SPACING = 2                  # px between letters: the title spans what it used to
 TITLE_PX = 22                      # Rare CRT (the artist's own title face): 13 px advance at 16 px
 # title phosphor + halo per theme, from the font pack (halo alpha as in its CSS)
 TITLE_COLOURS = {"Default": ("#baffed", (0x48, 0xff, 0xd6, 0x77)),
@@ -1060,6 +1061,7 @@ class KitCanvas(QWidget):
             f.setPixelSize(TITLE_PX)
             f.setHintingPreference(QFont.PreferNoHinting)
             f.setStyleStrategy(QFont.NoAntialias)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, TITLE_SPACING)   # as wide as the old title
             phosphor, halo = TITLE_COLOURS.get(THEME, TITLE_COLOURS["Default"])
         else:                                   # fallback: the pixel face, as before
             f = QFont(self.title_font)
