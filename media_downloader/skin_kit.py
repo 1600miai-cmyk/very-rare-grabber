@@ -49,8 +49,8 @@ SCREEN_LAYOUT = {
     "title": (140, 204, 440, 22),
     "url": (138, 234, 366, 30), "paste": (508, 234, 80, 30),   # the whole placeholder fits
     "format": (138, 272, 222, 30), "quality": (366, 272, 222, 30),
-    "download": (138, 310, 450, 36),
-    "saveLabel": (140, 356, 100, 28), "destination": (246, 356, 294, 28), "browse": (546, 356, 42, 28),
+    "saveLabel": (140, 311, 100, 28), "destination": (246, 311, 294, 28), "browse": (546, 311, 42, 28),
+    "download": (138, 348, 450, 36),    # pick the folder first, then download
     "filename": (140, 394, 446, 22),
     "progress": (138, 420, 450, 18),
     "size": (140, 442, 210, 22), "percent": (350, 442, 70, 22), "speed": (420, 442, 166, 22),
@@ -1433,6 +1433,10 @@ class KitWindow(MainWindow):
         # no setMask: a mask is 1-bit and gives jagged edges; the translucent window's own
         # alpha already shapes it (and lets clicks through outside the head)
         self.setTabOrder(self.url_edit, self.paste_btn)
+        # keyboard order follows the screen: link, format, quality, folder, then DOWNLOAD
+        for a, b in ((self.paste_btn, self.format_combo), (self.format_combo, self.quality_combo),
+                     (self.quality_combo, self.out_edit), (self.out_edit, self.download_btn)):
+            self.setTabOrder(a, b)
         self._title = ""
         self._running_url = None
         self._previewing = False
