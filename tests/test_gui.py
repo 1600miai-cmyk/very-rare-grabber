@@ -16,7 +16,7 @@ def test_skinned_window_download(server, tmp_path, fmt):
     app = QApplication.instance() or QApplication([])
     from media_downloader.skin_kit import KitWindow as Win
     w = Win()
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.show()
     w.out_edit.setText(str(tmp_path))
     w.format_combo.setCurrentText(fmt)
@@ -29,7 +29,7 @@ def test_skinned_window_download(server, tmp_path, fmt):
     app.processEvents()
     status = w.table.item(0, 2).text()
     w.close()
-    w.settings.clear()  # after close(), which saves settings
+    w.settings.clear(); w.settings.sync()  # after close(), which saves settings
     assert status.startswith("✔"), status
     ext = {"MP3": ".mp3", "GIF": ".gif", "MP4": ".mp4"}[fmt.split()[0]]
     assert any(f.endswith(ext) for f in os.listdir(tmp_path))
@@ -47,7 +47,7 @@ def test_leek_cursor():
 def _kit(app):
     from media_downloader.skin_kit import KitWindow
     w = KitWindow()
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.show()
     app.processEvents()
     return w
@@ -65,7 +65,7 @@ def _done(w, app, secs=60):
     _wait(app, lambda: not (w.busy or w.queue), secs)
     w._skip_close_confirm = True
     w.close()
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
 
 
 def test_kit_idle_and_inline_errors():
@@ -312,7 +312,7 @@ def test_kit_info_button():
     text = " ".join(seen["text"])
     assert "very-rare-grabber" in text and "MADE BY VERY RARE" in text and "2027" in text
     assert "3" in seen["text"] and "2.5 MB" in seen["text"]
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.close()
 
 
@@ -342,7 +342,7 @@ def test_kit_greets_after_update(monkeypatch):
     from media_downloader.updater import current_label
     w.settings.setValue("update/from", current_label())    # same version: update failed
     assert not w.greet_after_update() and played == ["download"]
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.close()
 
 
@@ -390,7 +390,7 @@ def test_kit_settings_size_and_theme(monkeypatch):
     monkeypatch.setenv("QT_SCALE_FACTOR", "0.65")
     _cmd, env = relaunch_command()
     assert "QT_SCALE_FACTOR" not in env            # the new copy picks its own scale
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.close()
 
 
@@ -400,7 +400,7 @@ def test_kit_welcome_once():
     assert w.welcome_if_first()
     assert w.welcome.isVisible() and "THANK YOU" in [lab.text() for lab in w.welcome.findChildren(QLabel)]
     assert not w.welcome_if_first()               # only the very first start
-    w.settings.clear()
+    w.settings.clear(); w.settings.sync()
     w.close()
 
 
@@ -460,7 +460,7 @@ def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
         assert w.name_label.text() == skin_kit.DONE
     finally:
         skin_kit.set_theme("Default")
-        w.settings.clear()
+        w.settings.clear(); w.settings.sync()
         w.close()
 
 
