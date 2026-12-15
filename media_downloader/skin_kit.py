@@ -12,8 +12,8 @@ import os
 import threading
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
-from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
-                           QRegion)
+from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPalette, QPen, QPixmap,
+                           QRadialGradient, QRegion)
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
@@ -555,6 +555,26 @@ class WelcomeBox(QFrame):
         p.end()
 
 
+class KitCombo(QComboBox):
+    """A drop-down whose list opens at once, already in the screen's colours: no Qt slide
+    (the little jump), no Windows fade or shadow, and no white first frame."""
+
+    def showPopup(self):
+        QApplication.setEffectEnabled(Qt.UI_AnimateCombo, False)
+        box = self.view().window()                 # the list's own top-level window
+        if not getattr(self, "_kit_box", False):
+            self._kit_box = True
+            box.setWindowFlag(Qt.NoDropShadowWindowHint, True)
+            for w in (box, self.view(), self.view().viewport()):
+                pal = w.palette()
+                for role in (QPalette.Window, QPalette.Base):
+                    pal.setColor(role, QColor("black" if OLED else CRT_BG))
+                w.setPalette(pal)
+                w.setAutoFillBackground(True)
+            no_system_animation(box)
+        super().showPopup()
+
+
 class KitPopup(QDialog):
     """A popup window with truly round corners: the window itself is see-through and the
     panel is painted here (a stylesheet radius alone leaves square black window corners)."""
@@ -735,13 +755,21 @@ class CRTOverlay(QWidget):
         g.setColorAt(0.7, QColor(16, 0, 8, 15))
         g.setColorAt(1.0, QColor(16, 0, 8, 95))
         p.fillRect(QRectF(0, 0, w, h), g)
-        # curved glass reflection, upper left
+        # curved glass reflection across the top, centred: its lower edge draws a soft smile
+        # line from side to side (high at the edges, lowest in the middle)
         refl = QPainterPath()
-        refl.addEllipse(QRectF(-w * 0.15, -h * 0.55, w * 0.9, h * 0.85))
-        rg = QRadialGradient(QPointF(w * 0.25, h * 0.05), w * 0.55)
+        refl.addEllipse(QRectF(-w * 0.1, -h * 0.624, w * 1.2, h * 0.984))
+        rg = QRadialGradient(QPointF(w * 0.5, h * 0.05), w * 0.6)
         rg.setColorAt(0, QColor(200, 230, 255, 24))
         rg.setColorAt(1, QColor(200, 230, 255, 0))
         p.fillPath(refl, rg)
+        # ...and its lower rim as a fine white line, the "mouth" curve
+        rim_rect = QRectF(-w * 0.1, -h * 0.624, w * 1.2, h * 0.984)
+        rim = QPainterPath()
+        rim.arcMoveTo(rim_rect, 180)
+        rim.arcTo(rim_rect, 180, 180)
+        rim_pen = QPen(QColor(255, 240, 248, 46), 1.5)
+        p.strokePath(rim, rim_pen)
         # inner tube edge glow
         p.setClipping(False)
         edge = QColor(GLOW)
@@ -1057,10 +1085,10 @@ class KitWindow(MainWindow):
         self.url_edit.textEdited.connect(self._check_secret)
         self.paste_btn = pix("paste", "Paste", "Paste the link from the clipboard", self._paste)
 
-        self.format_combo = place(QComboBox(), "format")
+        self.format_combo = place(KitCombo(), "format")
         self.format_combo.addItems(list(FORMATS.keys()))
         self.format_combo.setAccessibleName("Format")
-        self.quality_combo = place(QComboBox(), "quality")
+        self.quality_combo = place(KitCombo(), "quality")
         self.quality_combo.setAccessibleName("Quality")
         self.download_btn = pix("download", "↓ DOWNLOAD", "Download", self._add_job)
         self.download_btn.pinkable = True
@@ -1780,7 +1808,7 @@ class KitWindow(MainWindow):
         trow = QHBoxLayout()
         tcap = QLabel("Theme")
         tcap.setStyleSheet(f"color: {PHOS_DIM};")
-        theme = QComboBox()
+        theme = KitCombo()
         theme.setObjectName("theme")
         theme.setAccessibleName("Theme")
         theme.addItems(list(self.THEMES))
