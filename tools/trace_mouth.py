@@ -42,8 +42,21 @@ def trace(path: str, n: int = 240, grow: float = 1.5):
     # light smoothing of the radius around the loop
     rs = np.array(pts)
     rs = (np.roll(rs, 1) + 2 * rs + np.roll(rs, -1)) / 4
-    return [(round(CX + math.cos(2 * math.pi * i / n) * r, 1), round(CY + math.sin(2 * math.pi * i / n) * r, 1))
-            for i, r in enumerate(rs)]
+    xs = CX + np.cos(2 * np.pi * np.arange(n) / n) * rs
+    ys = CY + np.sin(2 * np.pi * np.arange(n) / n) * rs
+    ys = smooth_top(xs, ys)
+    return [(round(float(x), 1), round(float(y), 1)) for x, y in zip(xs, ys)]
+
+
+def smooth_top(xs, ys, band: float = 30.0):
+    """The bangs' soft shadow makes the top edge wobble (a bump under the fringe tip):
+    lay the top on one smooth curve, blending back into the traced corners."""
+    top = ys < ys.min() + band
+    a, b, c = np.polyfit(xs[top], ys[top], 2)
+    fit = a * xs ** 2 + b * xs + c
+    w = np.clip((ys.min() + band - ys) / (band * 0.5), 0, 1)       # 1 on the top, 0 at the corners
+    w = w * w * (3 - 2 * w)
+    return np.where(top, w * fit + (1 - w) * ys, ys)
 
 
 if __name__ == "__main__":
