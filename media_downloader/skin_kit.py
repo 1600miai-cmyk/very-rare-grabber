@@ -207,6 +207,9 @@ class HoverGrow:
         self._anim.start()
         if target > 0:
             self.raise_()
+            win = self.window()
+            if hasattr(win, "keep_cards_on_top"):
+                win.keep_cards_on_top()         # a card on the display stays above everything
 
     def _hover_step(self, v):
         self._amt = float(v)
@@ -981,6 +984,7 @@ class KitWindow(MainWindow):
     theme_override: str | None = None       # tests: build with this theme
 
     def _build_ui(self):
+        self._cards = []                      # cards shown on the display (thank-you, updated)
         set_theme(self.theme_override or saved_theme())
         self.theme = THEME
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
@@ -1897,7 +1901,6 @@ class KitWindow(MainWindow):
         """A small card on the display (thank-you, updated); its button puts it away."""
         box = WelcomeBox(self.canvas)
         box.setObjectName("welcome")
-        box.setGeometry(176, 250, 370, 210)
         lay = QVBoxLayout(box)
         lay.setContentsMargins(16, 14, 16, 12)
         lay.setSpacing(4)
@@ -1920,10 +1923,27 @@ class KitWindow(MainWindow):
             self.url_edit.setFocus()
         ok.clicked.connect(away)
         lay.addWidget(ok, alignment=Qt.AlignCenter)
+        # sized to its text and centred on the display
+        hint = lay.sizeHint()
+        w, h = max(370, hint.width()), max(210, hint.height())
+        c = SCREEN.boundingRect().center()
+        box.setGeometry(round(c.x() - w / 2), round(c.y() - h / 2), w, h)
+        box.destroyed.connect(lambda *_: self._cards.remove(box) if box in self._cards else None)
+        self._cards.append(box)
         box.show()
-        box.raise_()
-        self.crt.raise_()                         # scanlines over it, like everything on the tube
+        self.keep_cards_on_top()
         return box
+
+    def keep_cards_on_top(self):
+        """Cards (thank-you, updated) sit above every control; only the tube's scanlines
+        go over them."""
+        for box in list(getattr(self, "_cards", [])):
+            try:
+                if box.isVisible():
+                    box.raise_()
+            except RuntimeError:                  # already deleted
+                self._cards.remove(box)
+        self.crt.raise_()
 
 
 # --------------------------------------------------------------------------- #
