@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 
 
@@ -324,8 +324,20 @@ def test_kit_greets_after_update(monkeypatch):
     w = _kit(app)
     assert not w.greet_after_update()                       # normal start: nothing
     w.settings.setValue("update/from", "v0.9.0 build 1")
+    w.settings.setValue("ui/size", 85)
+    w.settings.setValue("ui/theme", "TETO")
     assert w.greet_after_update() and played == ["download"]
     assert w.name_label.text().startswith("UPDATED !")
+    from media_downloader.updater import current_label
+    card = w.updated_card
+    texts = [lab.text() for lab in card.findChildren(QLabel)]
+    assert card.isVisible() and "UPDATED !" in texts and current_label() in texts and "THANK YOU" in texts
+    btn = card.findChild(QPushButton, "cardButton")
+    assert btn.text() == "START DOWNLOADING"
+    btn.click()
+    app.processEvents()
+    assert not card.isVisible()
+    assert int(w.settings.value("ui/size")) == 85 and w.settings.value("ui/theme") == "TETO"  # kept
     assert w.settings.value("update/from", "") == ""        # only once
     from media_downloader.updater import current_label
     w.settings.setValue("update/from", current_label())    # same version: update failed
