@@ -1,0 +1,20 @@
+name: Bench JS
+on:
+  push:
+    branches: [bench-js]
+jobs:
+  bench:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install yt-dlp[default] deno
+      - shell: bash
+        run: |
+          curl -sSL -o qjs.exe https://github.com/quickjs-ng/quickjs/releases/latest/download/qjs-windows-x86_64.exe
+          ./qjs.exe --help | head -1
+          D=$(python -c "import deno;print(deno.find_deno_bin())")
+          python tools/bench_js.py "$D" qjs.exe
+          python tools/bench_js.py "$D" qjs.exe
