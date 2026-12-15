@@ -153,6 +153,9 @@ def set_theme(name: str) -> None:
     MOUTH = load_mouth(ART_DIR)
     SCREEN = screen_path()
     EATING = f"{THEME_NAMES[name]} is eating, wait a little"
+# the glass reflection (window px): an oval centred on the display, its top hidden above
+# the display edge, its lower curve just under the DOWNLOAD row
+REFLECTION = QRectF(111, 171, 500, 234)
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
@@ -755,21 +758,6 @@ class CRTOverlay(QWidget):
         g.setColorAt(0.7, QColor(16, 0, 8, 15))
         g.setColorAt(1.0, QColor(16, 0, 8, 95))
         p.fillRect(QRectF(0, 0, w, h), g)
-        # curved glass reflection across the top, centred: its lower edge draws a soft smile
-        # line from side to side (high at the edges, lowest in the middle)
-        refl = QPainterPath()
-        refl.addEllipse(QRectF(-w * 0.1, -h * 0.624, w * 1.2, h * 0.984))
-        rg = QRadialGradient(QPointF(w * 0.5, h * 0.05), w * 0.6)
-        rg.setColorAt(0, QColor(200, 230, 255, 24))
-        rg.setColorAt(1, QColor(200, 230, 255, 0))
-        p.fillPath(refl, rg)
-        # ...and its lower rim as a fine white line, the "mouth" curve
-        rim_rect = QRectF(-w * 0.1, -h * 0.624, w * 1.2, h * 0.984)
-        rim = QPainterPath()
-        rim.arcMoveTo(rim_rect, 180)
-        rim.arcTo(rim_rect, 180, 180)
-        rim_pen = QPen(QColor(255, 240, 248, 46), 1.5)
-        p.strokePath(rim, rim_pen)
         # inner tube edge glow
         p.setClipping(False)
         edge = QColor(GLOW)
@@ -839,6 +827,14 @@ class KitCanvas(QWidget):
         tube.setColorAt(0, QColor(CRT_CORE))
         tube.setColorAt(1, QColor(CRT_BG))
         p.fillRect(box, tube)
+        if not OLED:    # soft glass reflection, centred across the top, behind the controls
+            refl = QPainterPath()
+            refl.addEllipse(REFLECTION)
+            rg = QRadialGradient(QPointF(REFLECTION.center().x(), REFLECTION.top() + 60),
+                                 REFLECTION.width() * 0.55)
+            rg.setColorAt(0, QColor(200, 230, 255, 24))
+            rg.setColorAt(1, QColor(200, 230, 255, 12))
+            p.fillPath(refl, rg)
         p.restore()
         # the shell goes on top: its see-through mouth shows the tube, and its soft inner
         # shadow falls over the tube's edge
