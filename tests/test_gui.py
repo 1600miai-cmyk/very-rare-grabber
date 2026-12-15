@@ -8,6 +8,7 @@ pytest.importorskip("PySide6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
 
 
 @pytest.mark.parametrize("skin,fmt", [("kit", "MP4 (video)"), ("kit", "GIF (animated)"), ("wig", "MP3 (audio)"), ("wig", "GIF (animated)"), ("cartoon", "MP3 (audio)"), ("y2k", "MP3 (audio)"), ("aero", "MP3 (audio)"),
@@ -203,18 +204,17 @@ def test_kit_status_while_downloading(server, tmp_path):
 
 def test_kit_goodbye_animation_shape():
     from media_downloader.skin_kit import Goodbye
-    seq = [Goodbye.scale_at(t / 50)[0] for t in range(51)]
-    assert max(seq) > 1.03                        # puffs up
-    assert min(seq[:25]) < 0.97                   # squashes and bounces back
-    assert seq[-1] == 0.0                         # gone at the end
-    assert all(0 <= Goodbye.scale_at(t / 50)[1] <= 1 for t in range(51))
+    seq = [Goodbye.scale_at(t / 50) for t in range(51)]
+    assert seq[0] == 1.0 and seq[-1] == 0.0       # full size to gone, no fade
+    assert 1.0 < max(seq) < 1.05                  # eases back a hair first
+    assert all(b <= a + 1e-9 for a, b in zip(seq[17:], seq[18:]))   # then one smooth shrink
 
 
 def test_kit_hello_animation_shape():
     from media_downloader.skin_kit import Hello
-    seq = [Hello.scale_at(t / 50)[0] for t in range(51)]
+    seq = [Hello.scale_at(t / 50) for t in range(51)]
     assert seq[0] == 0.0 and abs(seq[-1] - 1.0) < 1e-9   # grows from nothing to full size
-    assert max(seq) > 1.03 and min(seq[30:]) < 0.99      # overshoots, then settles with a bounce
+    assert 1.0 < max(seq) < 1.05                         # a soft spring, then settles
 
 
 def test_kit_update_button(monkeypatch):
@@ -386,7 +386,29 @@ def test_kit_welcome_once():
 
 def test_swoop_curve():
     from media_downloader.skin_kit import Swoop
-    assert Swoop.state_at(0, False) == (1.0, 0.0, 1.0)
-    k, dy, a = Swoop.state_at(1, False)
-    assert a == 0 and dy == Swoop.DROP and k < 1
-    assert Swoop.state_at(1, True) == (1.0, 0.0, 1.0)
+    assert Swoop.state_at(0, False) == (1.0, 0.0)
+    k, dy = Swoop.state_at(1, False)
+    assert k == 0 and dy == Swoop.DROP                   # shrinks away, down toward the taskbar
+    k, dy = Swoop.state_at(1, True)
+    assert abs(k - 1) < 1e-9 and abs(dy) < 1e-9          # restore lands back in place
+
+
+def test_kit_scale_ignores_inherited(monkeypatch):
+    from PySide6.QtCore import QSettings
+    from media_downloader import gui
+    s = QSettings("VeryRareGrabber", "VeryRareGrabber")
+    s.setValue("ui/size", 70)
+    monkeypatch.setenv("QT_SCALE_FACTOR", "0.65")      # left by the copy that restarted us
+    monkeypatch.setattr(gui.os, "environ", dict(gui.os.environ))
+    gui.set_kit_scale(["app"])
+    assert abs(float(gui.os.environ["QT_SCALE_FACTOR"]) - 0.65 * 0.7) < 1e-3
+    s.remove("ui/size")
+    s.sync()
+
+
+def test_kit_popups_close_on_outside_click():
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    d, _lay = w._popup("Info")
+    assert d.windowFlags() & Qt.Popup                 # Qt closes it on any click outside
+    w.close()

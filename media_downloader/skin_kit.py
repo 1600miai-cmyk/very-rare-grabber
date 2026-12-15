@@ -1510,7 +1510,8 @@ class KitWindow(MainWindow):
         s.setValue("stats/bytes", int(s.value("stats/bytes", 0)) + nbytes)
 
     def _popup(self, title: str) -> tuple[QDialog, QVBoxLayout]:
-        d = QDialog(self, Qt.Dialog | Qt.FramelessWindowHint)
+        # a popup window: a click anywhere outside closes it (same as Close / OK)
+        d = QDialog(self, Qt.Popup | Qt.FramelessWindowHint)
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.setFont(self._pixel)
         if self._pop_k != 1:              # smaller app: bigger popups, still easy to read
@@ -1904,145 +1905,132 @@ class CRTPowerOn(QWidget):
         p.end()
 
 
-class Goodbye(QWidget):
-    """Closing animation: the head puffs up a little, then shrinks into its centre with a
-    springy bounce and vanishes. Plays on a snapshot so the real window can close at once."""
+def ease_out_back(t: float, c: float = 1.1) -> float:
+    """0 -> 1, overshooting a touch before settling: a soft spring, no wobble."""
+    u = t - 1
+    return 1 + (c + 1) * u ** 3 + c * u ** 2
 
-    DURATION = 0.62   # seconds
 
-    def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
+def ease_in_back(t: float, c: float = 1.1) -> float:
+    """0 -> 1, easing back a hair first (anticipation), then accelerating away."""
+    return (c + 1) * t ** 3 - c * t ** 2
+
+
+class Motion(QWidget):
+    """A window animation played on a snapshot in its own see-through window, so the real
+    window can hide or show at once. No fading: the art stays solid, only its size and place
+    move. The clock starts on the first painted frame, so no frame is skipped at the start."""
+
+    DURATION = 0.3
+    EXTRA = (0, 0, 0, 0)        # room around the window the motion needs (l, t, r, b)
+
+    def __init__(self, win: QWidget, done, shot: QPixmap | None = None, hide_win: bool = False):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
+                         | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
         self._shot = shot if shot is not None else win.grab()
         self._done = done
         self._win = win
-        pad = 30                                   # room for the puff-up (6% of 720 / 2 + margin)
-        self.setGeometry(win.geometry().adjusted(-pad, -pad, pad, pad))
-        self._pad = pad
+        l, t, r, b = self.EXTRA
+        self.setGeometry(win.geometry().adjusted(-l, -t, r, b))
+        self._origin = QPointF(l, t)
         self._t = 0.0
-        import time
-        self._clock = time.monotonic()
+        self._clock = None
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._step)
         self.show()
-        win.hide()
-        self._timer.start(16)
+        if hide_win:
+            win.hide()
+        self._timer.start(5)
 
-    # (time, scale) keys: puff up, squash, bounce back, then shrink away
-    KEYS = ((0.0, 1.0), (0.16, 1.06), (0.3, 0.95), (0.42, 1.02), (1.0, 0.0))
+    def state(self, t: float) -> tuple[float, float]:
+        """(scale, drop in px) at time t in 0..1."""
+        return 1.0, 0.0
 
-    @classmethod
-    def scale_at(cls, t: float) -> tuple[float, float]:
-        """(scale, opacity) at time t in 0..1."""
-        import math
-        for (t0, s0), (t1, s1) in zip(cls.KEYS, cls.KEYS[1:]):
-            if t <= t1:
-                u = (t - t0) / (t1 - t0)
-                if s1 == 0.0:
-                    e = u ** 2.4                              # accelerate into the vanish
-                elif s0 == 0.0:
-                    e = 1 - (1 - u) ** 2.4                    # burst out of nothing
-                else:
-                    e = 0.5 - 0.5 * math.cos(math.pi * u)     # soft, springy in-between
-                return max(0.0, s0 + (s1 - s0) * e), cls.fade_at(t)
-        return cls.KEYS[-1][1], cls.fade_at(1.0)
-
-    @staticmethod
-    def fade_at(t: float) -> float:
-        return 1.0 if t < 0.6 else max(0.0, 1 - (t - 0.6) / 0.4)
     def _step(self):
         import time
+        if self._clock is None:
+            return
         self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
-        self.update()
+        self.repaint()
         if self._t >= 1.0:
             self._timer.stop()
             self._done()            # real window shows (or closes) first: no blank frame
-            self.hide()
-            self.deleteLater()
+            QTimer.singleShot(20, self._finish)
+
+    def _finish(self):
+        self.hide()
+        self.deleteLater()
 
     def paintEvent(self, _ev):
-        k, alpha = self.scale_at(self._t)
-        if k <= 0.01 or alpha <= 0:
+        import time
+        if self._clock is None:
+            self._clock = time.monotonic()
+        k, dy = self.state(self._t)
+        if k <= 0.004:
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.setOpacity(alpha)
-        dpr = self._shot.devicePixelRatio()
-        tgt = QRectF(0, 0, self._shot.width() / dpr * k, self._shot.height() / dpr * k)
-        tgt.moveCenter(QRectF(self.rect()).center())
-        p.drawPixmap(tgt, self._shot, QRectF(self._shot.rect()))
-        p.end()
-
-
-class Swoop(QWidget):
-    """Minimize and restore: the window glides down a little, shrinks and fades out
-    (restore plays it backwards). Smooth, no bounce. Plays on a snapshot."""
-
-    DURATION = 0.24   # seconds
-    DROP = 70         # px it glides down
-    SHRINK = 0.18
-
-    def __init__(self, win: QWidget, shot: QPixmap, back: bool, done):
-        super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self._shot, self._back, self._done = shot, back, done
-        self.setGeometry(win.geometry().adjusted(0, 0, 0, self.DROP))
-        import time
-        self._clock = time.monotonic()
-        self._t = 0.0
-        self._timer = QTimer(self)
-        self._timer.setTimerType(Qt.PreciseTimer)
-        self._timer.timeout.connect(self._step)
-        self.show()
-        self._timer.start(8)
-
-    @classmethod
-    def state_at(cls, t: float, back: bool) -> tuple[float, float, float]:
-        """(scale, drop px, opacity) at time t in 0..1."""
-        if back:
-            e = 1 - (1 - t) ** 3                       # restore: fast start, soft landing
-            k = 1 - e
-        else:
-            k = t * t * (3 - 2 * t)                    # minimize: smooth in and out
-        return 1 - cls.SHRINK * k, cls.DROP * k, 1 - k
-
-    def _step(self):
-        import time
-        self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
-        self.update()
-        if self._t >= 1.0:
-            self._timer.stop()
-            self._done()
-            QTimer.singleShot(30, self.deleteLater)    # one frame later: no blink
-
-    def paintEvent(self, _ev):
-        k, dy, alpha = self.state_at(self._t, self._back)
-        if alpha <= 0.0 or self._t >= 1.0 and not self._back:
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        p.setOpacity(alpha)
         dpr = self._shot.devicePixelRatio()
         w, h = self._shot.width() / dpr, self._shot.height() / dpr
         tgt = QRectF(0, 0, w * k, h * k)
-        tgt.moveCenter(QPointF(w / 2, h / 2 + dy))
+        tgt.moveCenter(self._origin + QPointF(w / 2, h / 2 + dy))
         p.drawPixmap(tgt, self._shot, QRectF(self._shot.rect()))
         p.end()
 
 
-class Hello(Goodbye):
-    """Opening animation, the close one in reverse: the head pops out of its centre,
-    overshoots a little, squashes and settles, then the real window takes its place."""
+class Goodbye(Motion):
+    """Close: the head eases back a hair, then shrinks smoothly into its centre."""
 
-    DURATION = 0.55
-    KEYS = ((0.0, 0.0), (0.5, 1.06), (0.72, 0.97), (0.88, 1.01), (1.0, 1.0))
+    DURATION = 0.34
+
+    def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
+        super().__init__(win, done, shot, hide_win=True)
 
     @staticmethod
-    def fade_at(t: float) -> float:
-        return min(1.0, t / 0.3)
+    def scale_at(t: float) -> float:
+        return max(0.0, 1 - ease_in_back(t, 1.0))
+
+    def state(self, t):
+        return self.scale_at(t), 0.0
+
+
+class Hello(Goodbye):
+    """Open: the head grows out of its centre and settles with a soft spring."""
+
+    DURATION = 0.42
+
+    @staticmethod
+    def scale_at(t: float) -> float:
+        return ease_out_back(t, 1.0)
+
+
+class Swoop(Motion):
+    """Minimize: the head shrinks away while sliding down toward the taskbar.
+    Restore plays it backwards with a soft landing."""
+
+    DURATION = 0.3
+    DROP = 160        # px it travels down
+    EXTRA = (0, 0, 0, DROP)
+
+    def __init__(self, win: QWidget, shot: QPixmap, back: bool, done):
+        self._back = back
+        super().__init__(win, done, shot)
+
+    @classmethod
+    def state_at(cls, t: float, back: bool) -> tuple[float, float]:
+        """(scale, drop px) at time t in 0..1."""
+        if back:
+            k = 1 - ease_out_back(t, 0.8)          # comes up and settles
+        else:
+            k = t * t * t                          # accelerates away
+        return max(0.0, 1 - k), cls.DROP * k
+
+    def state(self, t):
+        return self.state_at(t, self._back)
 
 
 def launch(app, make_window):

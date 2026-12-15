@@ -556,12 +556,20 @@ def app_size() -> int:
 
 def relaunch_command() -> tuple[list[str], dict]:
     """The command (and environment) that starts this app again, as it was started."""
-    env = dict(os.environ)
-    if env.pop("VRG_SCALE_SET", None):
-        env.pop("QT_SCALE_FACTOR", None)
+    from .updater import child_env
+    env = child_env()
     if getattr(sys, "frozen", False):
         return [sys.executable, *sys.argv[1:]], env
     return [sys.executable, "-m", "media_downloader", *sys.argv[1:]], env
+
+
+def set_kit_scale(argv) -> None:
+    """Shrink the whole kit window (art, text, popups) in one go, to the size picked in
+    Settings; --big keeps the full size. Always worked out here: an older copy that restarted
+    this one (after an update, say) may have passed its own scale down."""
+    if not any(a in argv for a in OTHER_SKINS) and "--big" not in argv:
+        os.environ["QT_SCALE_FACTOR"] = str(round(KIT_SCALE * app_size() / 100, 4))
+        os.environ["VRG_SCALE_SET"] = "1"   # ours: a relaunch recomputes it
 
 
 def main():
@@ -569,10 +577,7 @@ def main():
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
         return
     # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
-    if (not any(a in sys.argv for a in OTHER_SKINS) and "--big" not in sys.argv
-            and "QT_SCALE_FACTOR" not in os.environ):
-        os.environ["QT_SCALE_FACTOR"] = str(round(KIT_SCALE * app_size() / 100, 4))
-        os.environ["VRG_SCALE_SET"] = "1"   # ours: a relaunch recomputes it
+    set_kit_scale(sys.argv)
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
