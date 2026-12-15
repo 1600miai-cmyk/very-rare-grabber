@@ -86,6 +86,8 @@ def load_pixel_font() -> str:
 
 TITLE_TEXT = "VERY RARE GRABBER"
 TITLE_SPACING = 2                  # px between letters: the title spans what it used to
+TITLE_FACE = "glass"               # "glass" (Glass TTY VT220, like the rest) or "rarecrt"
+TITLE_GLASS_PX, TITLE_GLASS_SPACING = 28, 6   # 17 letters x (14 + 6) px: as wide as before
 TITLE_PX = 22                      # Rare CRT (the artist's own title face): 13 px advance at 16 px
 # title phosphor + halo per theme, from the font pack (halo alpha as in its CSS)
 TITLE_COLOURS = {"Default": ("#baffed", (0x48, 0xff, 0xd6, 0x77)),
@@ -1152,8 +1154,12 @@ class KitCanvas(QWidget):
         """The title in the artist's Rare CRT face: crisp pixel letters with a soft phosphor
         glow and a wider halo, like the font pack's .glow style."""
         from PySide6.QtGui import QFont, QFontMetricsF
-        family = load_title_font()
-        if family:
+        family = load_title_font() if TITLE_FACE == "rarecrt" else None
+        if TITLE_FACE == "glass" and self.title_font:     # the VT220 face, wide-spaced, dot-stretched
+            f = pixel_font(self.title_font.family(), TITLE_GLASS_PX)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, TITLE_GLASS_SPACING)
+            phosphor, halo = TITLE_COLOURS.get(THEME, TITLE_COLOURS["Default"])
+        elif family:
             f = QFont(family)
             f.setPixelSize(TITLE_PX)
             f.setHintingPreference(QFont.PreferNoHinting)
