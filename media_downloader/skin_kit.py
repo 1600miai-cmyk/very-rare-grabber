@@ -35,10 +35,11 @@ DIM = "#6fb9b9"
 # The display is a terminal: outlined boxes, one phosphor colour per theme, a reverse-video
 # title banner. Each theme has its own palette (the online preview uses the same values).
 TERM = {
-    "Default": dict(bg="#04100f", core="#0b2a28", fg="#9ff5e6", dim="#4f9d92", hi="#e3fffa",
+    # Default: the tube is a pale red, like the inside of the mouth (the phosphor stays mint)
+    "Default": dict(bg="#1c0d15", core="#5e3448", fg="#9ff5e6", dim="#4f9d92", hi="#e3fffa",
                     line="#2f7d74", hot="#ff64bd", hot_glow="#59ff64bd", glow="#3850ffdc",
                     ok="#7dff9b", ban="#5effc9", ban_glow="#a65effc9", ban_ink="#032019",
-                    box="#8c04100f", lit="#595effc9", panel="#061614", crt=True),
+                    box="#8c1c0d15", lit="#595effc9", panel="#1c0d15", crt=True),
     "TETO": dict(bg="#13040b", core="#3a1226", fg="#ffb8d6", dim="#a8607f", hi="#fff0f6",
                  line="#8a3d5f", hot="#5effc9", hot_glow="#595effc9", glow="#3dff78b4",
                  ok="#7dff9b", ban="#ff86b4", ban_glow="#99ff86b4", ban_ink="#2a0614",
@@ -721,6 +722,25 @@ class KitPopup(QDialog):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
+        self._sounded = False
+
+    # a button that opens a popup plays only the page sounds (no click sound)
+    def showEvent(self, ev):
+        sound.play("open")
+        super().showEvent(ev)
+
+    def done(self, r):
+        self._page_closed()
+        super().done(r)
+
+    def hideEvent(self, ev):              # closed by a click outside
+        self._page_closed()
+        super().hideEvent(ev)
+
+    def _page_closed(self):
+        if not self._sounded:
+            self._sounded = True
+            sound.play("close")
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -1397,9 +1417,14 @@ class KitWindow(MainWindow):
             widget.setGeometry(*rect(name))
             return widget
 
+        def press(*_):
+            sound.play("press")
+
         def pix(name, text, tip, slot, icon=""):
             b = place(PixelButton(text, tip, icon), name)
             b.setObjectName(name)
+            if name != "download":           # DOWNLOAD plays the disc sound instead
+                b.clicked.connect(press)
             b.clicked.connect(slot)
             return b
 
@@ -1411,6 +1436,8 @@ class KitWindow(MainWindow):
         # ---- shell buttons
         self.min_btn = art("minimize", "Minimize", self._minimize, "round")
         self.close_btn = art("close", "Close", self.close, "round")
+        self.min_btn.pressed.connect(press)
+        self.close_btn.pressed.connect(press)
         # the top side button (the kit's "queue" spot) shows the app info
         self.info_btn = place(ArtButton("info", "About", "round", art="info"), "queue")
         self.info_btn.clicked.connect(self._show_info)
@@ -1436,7 +1463,7 @@ class KitWindow(MainWindow):
         link.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.url_edit.setTextMargins(lw + 2, 0, 0, 0)
         self.link_prefix = link
-        self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard (V)", self._paste)
+        self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard", self._paste)
 
         self.format_combo = place(KitCombo(), "format")
         self.format_combo.prefix = "FMT"
@@ -1453,7 +1480,7 @@ class KitWindow(MainWindow):
         self.save_label.setObjectName("saveLabel")
         self.out_edit = place(QLineEdit(), "destination")
         self.out_edit.setAccessibleName("Save to")
-        self.browse_btn = pix("browse", "[B]", "Choose folder (B)", self._browse)
+        self.browse_btn = pix("browse", "...", "Choose folder", self._browse)
 
         # ---- status
         # the job's file name on the left, the status (eating, COMPLETED !) on the right;
@@ -1475,13 +1502,14 @@ class KitWindow(MainWindow):
         self.speed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         # ---- actions
-        self.cancel_btn = pix("cancel", "[C] CANCEL", "Cancel the download (C)", self._cancel)
+        self.cancel_btn = pix("cancel", "CANCEL", "Cancel the download", self._cancel)
         self.cancel_btn.setEnabled(False)
-        self.open_btn = pix("openFolder", "[O] OPEN FOLDER", "Open the download folder (O)", self._open_folder)
-        self.update_btn = place(QPushButton("[U] Update"), "update")
+        self.open_btn = pix("openFolder", "OPEN FOLDER", "Open the download folder", self._open_folder)
+        self.update_btn = place(QPushButton("Update"), "update")
         self.update_btn.setObjectName("uninstall")
         self.update_btn.setCursor(Qt.PointingHandCursor)
-        self.update_btn.setToolTip("Get the newest version from GitHub (U)")
+        self.update_btn.setToolTip("Get the newest version from GitHub")
+        self.update_btn.clicked.connect(press)
         self.update_btn.clicked.connect(self._check_update)
         self.uninstall_btn = place(QPushButton("Uninstall"), "uninstall")
         self.uninstall_btn.setObjectName("uninstall")
@@ -1900,16 +1928,6 @@ class KitWindow(MainWindow):
     def keyPressEvent(self, ev):
         if self._secret and ev.key() == Qt.Key_Escape:
             return self._secret_stop()
-        # the terminal's key hints ([C] CANCEL, [O] OPEN FOLDER, [B], [U], V = paste); a
-        # text field keeps its letters, so these only fire when nothing is being typed
-        keys = {Qt.Key_C: self.cancel_btn, Qt.Key_O: self.open_btn, Qt.Key_B: self.browse_btn,
-                Qt.Key_U: self.update_btn, Qt.Key_V: self.paste_btn}
-        btn = keys.get(ev.key())
-        if (btn is not None and not self._secret and not ev.modifiers() & ~Qt.KeypadModifier
-                and not isinstance(QApplication.focusWidget(), QLineEdit)):
-            if btn.isEnabled() and btn.isVisible():
-                btn.click()
-            return
         super().keyPressEvent(ev)
 
     def _finish_close(self):
@@ -2047,6 +2065,12 @@ class KitWindow(MainWindow):
         head.setAlignment(Qt.AlignCenter)
         lay.addWidget(head)
         return d, lay
+
+    def _uninstall(self):
+        sound.play("open")                    # it opens a question: page sounds, no click
+        super()._uninstall()
+        if not getattr(self, "_uninstalling", False):
+            sound.play("close")
 
     def _confirm(self, title: str, text: str, yes: str, no: str) -> bool:
         """A yes/no question in the app's own popup style (a click outside = no)."""
@@ -2387,6 +2411,7 @@ class KitWindow(MainWindow):
             box.hide()
             box.deleteLater()
             self.url_edit.setFocus()
+        ok.clicked.connect(lambda: sound.play("press"))
         ok.clicked.connect(away)
         lay.addWidget(ok, alignment=Qt.AlignCenter)
         # sized to its text and centred on the display
@@ -2765,6 +2790,7 @@ def launch(app, make_window):
         win.setWindowOpacity(0.0)
         win.show()
         win._hello = Hello(win, arrived, shot)   # grows in with a soft spring
+        sound.play("start")                      # the app's own opening sound
 
         def never_stuck():                         # whatever happens, the window ends up visible
             if win.windowOpacity() < 1.0 and not win.isMinimized() and win._swoop is None:
