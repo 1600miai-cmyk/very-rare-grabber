@@ -23,6 +23,8 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\VeryRareGrabber.exe
 SetupIconFile=..\media_downloader\icon.ico
 CloseApplications=force
+; tells Windows to refresh its icons at the end, so a new app icon shows after an update
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -35,6 +37,9 @@ Name: "{userprograms}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"
 Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon
 
 [Run]
+; Windows keeps old icons in a cache keyed by the file path: rebuild it so the shortcuts,
+; Start menu and taskbar pick up the new icon right away (also during silent updates)
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait skipifdoesntexist
 Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]

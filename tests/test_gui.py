@@ -347,9 +347,17 @@ def test_kit_settings_size_and_theme(monkeypatch):
     assert SIZES[slider.value()] == 100 and slider.maximum() == len(SIZES) - 1   # 100 is the top
     assert SIZES[0] == 70 and theme.findText("TETO") >= 0
     assert not w._settings_apply.isEnabled()
+    d.accept()                                     # nothing changed: no restart
+    assert not hasattr(w, "_relaunched")
+    w._show_settings()
+    d, slider, theme = w._settings_dialog
     theme.setCurrentText("TETO")
-    d.accept()                                     # same size: no restart
-    assert w.settings.value("ui/theme") == "TETO" and not hasattr(w, "_relaunched")
+    assert w._settings_apply.isEnabled()           # a new theme can be applied too
+    d.accept()                                     # OK with a new theme: restart in it
+    assert w.settings.value("ui/theme") == "TETO" and w._relaunched
+    del w._relaunched
+    w.settings.setValue("ui/theme", "Default")
+    w.show()
     w._show_settings()
     d, slider, theme = w._settings_dialog
     slider.setValue(0)
@@ -412,3 +420,33 @@ def test_kit_popups_close_on_outside_click():
     d, _lay = w._popup("Info")
     assert d.windowFlags() & Qt.Popup                 # Qt closes it on any click outside
     w.close()
+
+
+@pytest.mark.parametrize("theme", ["Default", "TETO"])
+def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
+    """Each theme builds from its own art, its display outline fits its shell, and a real
+    download runs through to COMPLETED !"""
+    app = QApplication.instance() or QApplication([])
+    from media_downloader import skin_kit
+    monkeypatch.setattr(skin_kit.KitWindow, "theme_override", theme)
+    w = _kit(app)
+    try:
+        assert w.theme == theme and skin_kit.THEME == theme
+        assert skin_kit.ART_DIR.endswith("teto") == (theme == "TETO")
+        assert theme.lower() in skin_kit.EATING or (theme == "Default" and "miku" in skin_kit.EATING)
+        box = skin_kit.SCREEN.boundingRect()
+        assert 85 < box.left() < 130 and 160 < box.top() < 200 and 590 < box.right() < 650
+        for b in (w.min_btn, w.close_btn, w.info_btn, w.stats_btn):
+            assert not b._pm.isNull()
+        img = w.grab().toImage()
+        assert img.pixelColor(360, 360).alpha() == 255          # display drawn inside the mouth
+        assert img.pixelColor(2, 2).alpha() == 0                # see-through outside the head
+        w.out_edit.setText(str(tmp_path))
+        w.url_edit.setText(server)
+        w.download_btn.click()
+        _wait(app, lambda: not w.busy)
+        assert w.name_label.text() == skin_kit.DONE
+    finally:
+        skin_kit.set_theme("Default")
+        w.settings.clear()
+        w.close()

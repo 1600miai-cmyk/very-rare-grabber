@@ -96,48 +96,20 @@ def rect(name: str) -> tuple[int, int, int, int]:
     return px(x), px(y), px(w), px(h)
 
 
-MOUTH = (  # the black mouth of the shell, traced from shell.png by tools/trace_mouth.py
-    (1094.8, 640.0), (1094.6, 652.2), (1094.1, 664.5), (1093.6, 676.7), (1092.8, 689.0), (1091.7, 701.2),
-    (1090.7, 713.4), (1089.7, 725.8), (1088.6, 738.1), (1086.9, 750.4), (1084.6, 762.6), (1082.0, 774.8),
-    (1079.5, 787.0), (1076.8, 799.3), (1073.5, 811.4), (1069.7, 823.4), (1065.5, 835.2), (1061.1, 847.1),
-    (1056.2, 858.7), (1050.9, 870.2), (1045.2, 881.4), (1038.6, 892.2), (1031.3, 902.6), (1023.3, 912.4),
-    (1014.5, 921.5), (1005.0, 930.1), (994.5, 937.6), (983.3, 944.3), (971.5, 950.2), (958.9, 955.0),
-    (945.6, 958.6), (932.3, 961.7), (919.1, 964.4), (905.8, 966.4), (892.6, 968.0), (879.8, 969.4),
-    (867.3, 970.7), (854.8, 971.5), (842.6, 972.0), (830.7, 972.4), (819.2, 972.9), (808.0, 973.4),
-    (797.1, 973.9), (786.5, 974.4), (776.2, 975.0), (766.0, 975.6), (756.0, 976.0), (746.2, 976.6),
-    (736.6, 977.4), (727.0, 977.6), (717.6, 978.0), (708.3, 978.6), (699.1, 979.2), (690.0, 979.8),
-    (681.0, 980.8), (672.0, 981.7), (663.0, 982.7), (654.0, 983.6), (645.0, 983.8), (636.0, 984.0),
-    (627.0, 984.5), (618.0, 984.8), (608.9, 984.5), (599.9, 984.3), (590.8, 984.5), (581.6, 984.7),
-    (572.4, 984.7), (563.1, 984.5), (553.9, 983.8), (544.6, 983.4), (535.0, 983.4), (525.4, 982.9),
-    (515.8, 982.1), (506.0, 981.6), (496.0, 981.3), (485.6, 981.4), (475.1, 981.1), (464.4, 980.8),
-    (453.3, 980.8), (441.9, 981.0), (430.0, 981.2), (418.2, 980.7), (406.2, 980.0), (393.6, 979.6),
-    (380.3, 979.6), (366.6, 979.4), (353.0, 978.3), (339.5, 976.6), (326.0, 974.3), (312.6, 971.3),
-    (299.4, 967.6), (286.3, 963.3), (273.4, 958.3), (260.8, 952.8), (248.6, 946.4), (237.2, 939.1),
-    (226.4, 931.0), (216.8, 921.9), (208.2, 912.0), (200.5, 901.4), (193.7, 890.2), (187.7, 878.5),
-    (182.6, 866.4), (178.6, 853.9), (175.5, 841.0), (172.2, 828.4), (169.0, 815.8), (166.2, 803.2),
-    (163.6, 790.6), (161.4, 777.9), (159.6, 765.2), (158.3, 752.5), (158.1, 739.7), (162.0, 726.2),
-    (171.7, 712.1), (182.0, 698.6), (188.8, 686.1), (192.7, 674.2), (194.6, 662.7), (194.6, 651.3),
-    (192.8, 640.0), (188.4, 628.5), (181.1, 616.6), (170.9, 604.1), (164.2, 591.4), (167.7, 579.5),
-    (176.6, 568.7), (184.3, 557.9), (189.9, 547.1), (193.4, 535.9), (195.0, 524.2), (194.6, 511.9),
-    (191.3, 498.4), (181.2, 482.2), (168.3, 463.9), (163.4, 448.0), (164.6, 434.1), (165.4, 419.8),
-    (166.8, 405.5), (169.9, 391.8), (175.3, 379.2), (182.8, 367.8), (191.7, 357.3), (202.1, 347.9),
-    (213.5, 339.6), (225.6, 332.0), (239.1, 325.9), (254.4, 321.8), (270.2, 318.7), (285.6, 316.0),
-    (300.8, 313.8), (316.1, 312.4), (331.1, 311.3), (345.6, 310.6), (359.9, 310.1), (373.5, 309.7),
-    (386.6, 309.1), (399.2, 308.5), (411.4, 308.0), (423.3, 307.6), (434.8, 307.1), (446.0, 306.6),
-    (456.9, 306.1), (467.5, 305.6), (477.8, 305.0), (488.0, 304.4), (498.1, 304.3), (508.1, 304.3),
-    (517.9, 304.3), (527.6, 304.3), (537.0, 304.2), (546.4, 304.2), (555.6, 304.3), (564.8, 304.2),
-    (573.8, 304.2), (582.8, 304.3), (591.7, 304.2), (600.6, 304.2), (609.4, 304.2), (618.2, 304.0),
-    (627.0, 303.5), (635.8, 303.2), (644.7, 303.2), (653.5, 302.9), (662.5, 302.2), (671.6, 301.5),
-    (680.6, 301.5), (689.7, 301.9), (698.8, 302.1), (708.1, 302.3), (717.3, 303.0), (726.7, 303.3),
-    (736.4, 303.3), (746.2, 303.4), (756.1, 303.6), (766.2, 303.9), (776.4, 304.5), (786.8, 304.9),
-    (797.7, 305.0), (808.8, 305.2), (820.2, 305.3), (832.1, 305.2), (844.4, 305.3), (856.8, 305.6),
-    (869.2, 306.7), (881.6, 308.2), (894.7, 309.4), (908.5, 310.4), (922.8, 311.4), (937.2, 313.1),
-    (951.4, 315.6), (965.6, 318.7), (979.7, 322.4), (993.7, 326.8), (1007.1, 332.2), (1019.6, 338.7),
-    (1031.1, 346.4), (1041.3, 355.2), (1050.1, 365.2), (1057.5, 376.2), (1063.7, 387.9), (1068.9, 400.0),
-    (1073.5, 412.5), (1077.5, 425.1), (1080.5, 438.1), (1082.6, 451.3), (1084.6, 464.4), (1086.4, 477.3),
-    (1087.8, 490.3), (1088.8, 503.2), (1090.0, 515.9), (1091.5, 528.5), (1092.5, 541.1), (1092.9, 553.6),
-    (1093.6, 566.1), (1094.2, 578.5), (1094.7, 590.8), (1094.8, 603.2), (1094.9, 615.5), (1094.8, 627.7),
-)
+# ---- themes: each is a folder with its own shell drawing, round buttons and mouth outline
+# (made by tools/make_theme.py); everything else (screen widgets, fonts) is shared.
+THEME_DIRS = {"Default": KIT, "TETO": os.path.join(KIT, "teto")}
+THEME_NAMES = {"Default": "miku", "TETO": "teto"}
+THEME = "Default"
+ART_DIR = KIT
+
+
+def load_mouth(folder: str):
+    with open(os.path.join(folder, "mouth.json")) as f:
+        return [tuple(p) for p in json.load(f)]
+
+
+MOUTH = load_mouth(KIT)    # the display's outline in kit pixels, traced from shell.png
 
 
 def screen_path() -> QPainterPath:
@@ -155,6 +127,23 @@ def screen_path() -> QPainterPath:
 SCREEN = screen_path()
 DONE = "COMPLETED !"
 EATING = "miku is eating, wait a little"   # status line while a download runs
+
+
+def saved_theme() -> str:
+    from PySide6.QtCore import QSettings
+    name = str(QSettings("VeryRareGrabber", "VeryRareGrabber").value("ui/theme", "Default"))
+    return name if name in THEME_DIRS else "Default"
+
+
+def set_theme(name: str) -> None:
+    """Switch the art the next window is built with (shell, round buttons, display outline)."""
+    global THEME, ART_DIR, MOUTH, SCREEN, EATING
+    if name not in THEME_DIRS:
+        name = "Default"
+    THEME, ART_DIR = name, THEME_DIRS[name]
+    MOUTH = load_mouth(ART_DIR)
+    SCREEN = screen_path()
+    EATING = f"{THEME_NAMES[name]} is eating, wait a little"
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
@@ -173,7 +162,11 @@ def human_size(n: int) -> str:
 
 
 def kit_pixmap(name: str) -> QPixmap:
-    return QPixmap(os.path.join(KIT, name + ".png"))
+    """A kit image from the current theme, or the shared kit when the theme has none."""
+    path = os.path.join(ART_DIR, name + ".png")
+    if not os.path.exists(path):
+        path = os.path.join(KIT, name + ".png")
+    return QPixmap(path)
 
 
 # --------------------------------------------------------------------------- #
@@ -909,7 +902,11 @@ def kit_css(mono: str) -> str:
 class KitWindow(MainWindow):
     """The Very Rare design. Same engine and queue as every other skin."""
 
+    theme_override: str | None = None       # tests: build with this theme
+
     def _build_ui(self):
+        set_theme(self.theme_override or saved_theme())
+        self.theme = THEME
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_NoSystemBackground)
@@ -1611,7 +1608,7 @@ class KitWindow(MainWindow):
         d.exec()
 
     # ---- settings (the bottom side button) ------------------------------------
-    THEMES = ("Default", "TETO")      # TETO: its design comes later, the choice is saved now
+    THEMES = tuple(THEME_DIRS)
 
     def _show_settings(self):
         from .gui import SIZES, app_size
@@ -1657,9 +1654,9 @@ class KitWindow(MainWindow):
         apply_row.addWidget(apply_btn)
         lay.addLayout(apply_row)
 
-        def moved(i):
-            value.setText(f"{SIZES[i]}%")
-            apply_btn.setEnabled(SIZES[i] != start)
+        def moved(*_):
+            value.setText(f"{SIZES[slider.value()]}%")
+            apply_btn.setEnabled(SIZES[slider.value()] != start or theme.currentText() != self.theme)
         slider.valueChanged.connect(moved)
         lay.addSpacing(round(6 * k))
         trow = QHBoxLayout()
@@ -1669,9 +1666,9 @@ class KitWindow(MainWindow):
         theme.setObjectName("theme")
         theme.setAccessibleName("Theme")
         theme.addItems(list(self.THEMES))
-        current = str(s.value("ui/theme", "Default"))
-        theme.setCurrentIndex(self.THEMES.index(current) if current in self.THEMES else 0)
+        theme.setCurrentIndex(self.THEMES.index(self.theme))
         theme.setMinimumWidth(round(170 * k))
+        theme.currentIndexChanged.connect(moved)
         trow.addWidget(tcap)
         trow.addStretch(1)
         trow.addWidget(theme)
@@ -1689,6 +1686,7 @@ class KitWindow(MainWindow):
         def apply():
             if self.busy:                          # never restart in the middle of a download
                 s.setValue("ui/size", SIZES[slider.value()])
+                s.setValue("ui/theme", theme.currentText())
                 s.sync()
                 note.setText("at next start")
                 apply_btn.setEnabled(False)
@@ -1710,10 +1708,10 @@ class KitWindow(MainWindow):
         before = app_size()
         s.setValue("ui/size", size)
         s.sync()
-        if size == before and not reopen:
+        if size == before and theme == self.theme and not reopen:
             return
         if self.busy:
-            self._set_status(f"Size {size}% at next start", state="idle")
+            self._set_status("New look at next start", state="idle")
             return
         self._relaunch(reopen)
 

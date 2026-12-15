@@ -1,6 +1,6 @@
 """Trace the black mouth of kit/shell.png into the MOUTH points used by skin_kit.py.
 
-    python tools/trace_mouth.py media_downloader/kit/shell.png
+    python tools/trace_mouth.py media_downloader/kit/shell.png [media_downloader/kit/mouth.json]
 """
 import math
 import sys
@@ -46,6 +46,11 @@ def trace(path: str, n: int = 240, grow: float = 1.5):
 
 if __name__ == "__main__":
     pts = trace(sys.argv[1])
+    if len(sys.argv) > 2:                     # write the theme's mouth.json
+        import json
+        with open(sys.argv[2], "w") as f:
+            json.dump(pts, f)
+        sys.exit()
     rows = [", ".join(f"({x}, {y})" for x, y in pts[i:i + 6]) for i in range(0, len(pts), 6)]
     print("MOUTH = (  # the black mouth of the shell, traced from shell.png by tools/trace_mouth.py\n    "
           + ",\n    ".join(rows) + ",\n)")

@@ -1,6 +1,6 @@
 """Make kit/info.png: the queue button crop with its document icon swapped for the Very Rare logo.
 
-    python tools/make_info_icon.py
+    python tools/make_info_icon.py [theme folder, default media_downloader/kit]
 The button face is rebuilt from the surrounding face pixels (normalized blur), then a black
 "i" is drawn in the same chunky style as the other shell icons.
 """
@@ -14,6 +14,10 @@ KIT = os.path.join(os.path.dirname(__file__), "..", "media_downloader", "kit")
 
 
 def main():
+    import sys
+    global KIT
+    if len(sys.argv) > 1:
+        KIT = sys.argv[1]
     im = Image.open(os.path.join(KIT, "queue.png")).convert("RGBA")
     a = np.asarray(im).astype(float)
     h, w = a.shape[:2]
@@ -50,9 +54,6 @@ def main():
         d.ellipse([px - rr, py - rr, px + rr, py + rr], fill=255)
     mask = m.resize((w, h), Image.LANCZOS)
     img.paste(Image.new("RGBA", (w, h), (8, 14, 16, 255)), (0, 0), mask)
-    img.save(os.path.join(KIT, "info.png"))
-    return
-    img.paste(ink, (0, 0), mask)
     img.save(os.path.join(KIT, "info.png"))
 
 
