@@ -2037,15 +2037,13 @@ class KitWindow(MainWindow):
             if text != f"{SIZES[-1]}%":
                 ends.addStretch(1)
         lay.addLayout(ends)
-        apply_row = QHBoxLayout()
         note = QLabel("")
         note.setObjectName("hint")
+        note.hide()                             # only shown when it has something to say
+        lay.addWidget(note)
         apply_btn = QPushButton("APPLY")
         apply_btn.setObjectName("apply")
         apply_btn.setEnabled(False)
-        apply_row.addWidget(note, 1)
-        apply_row.addWidget(apply_btn)
-        lay.addLayout(apply_row)
 
         def moved(*_):
             value.setText(f"{SIZES[slider.value()]}%")
@@ -2069,7 +2067,11 @@ class KitWindow(MainWindow):
         lay.addSpacing(round(4 * k))
         close = QPushButton("OK")
         close.clicked.connect(d.accept)
-        lay.addWidget(close, alignment=Qt.AlignRight)
+        buttons = QHBoxLayout()                 # APPLY sits right next to OK
+        buttons.addStretch(1)
+        buttons.addWidget(apply_btn)
+        buttons.addWidget(close)
+        lay.addLayout(buttons)
         d.resize(round(340 * k), 10)
         d.move(self.geometry().center() - d.rect().center())
         self._settings_dialog = (d, slider, theme)
@@ -2082,6 +2084,7 @@ class KitWindow(MainWindow):
                 s.setValue("ui/theme", theme.currentText())
                 s.sync()
                 note.setText("at next start")
+                note.show()
                 apply_btn.setEnabled(False)
                 return
             state["reopen"] = True                 # the new size opens with Settings still up
