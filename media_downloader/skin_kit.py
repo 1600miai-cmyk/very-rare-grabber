@@ -2136,7 +2136,7 @@ class KitWindow(MainWindow):
         row.addWidget(go)
         lay.addLayout(row)
         d.resize(round(300 * self._pop_k), round(10 * self._pop_k))
-        d.move(self.geometry().center() - d.rect().center())
+        self._center_popup(d)
         if d.exec() == QDialog.Accepted:
             self._download_update(info)
 
@@ -2194,6 +2194,13 @@ class KitWindow(MainWindow):
         s.setValue("stats/count", int(s.value("stats/count", 0)) + 1)
         s.setValue("stats/bytes", int(s.value("stats/bytes", 0)) + nbytes)
 
+    def _center_popup(self, d: QDialog):
+        """Put a popup right in the middle of the display (its real size, laid out first)."""
+        hint = d.sizeHint()
+        d.resize(max(d.width(), hint.width()), max(d.height(), hint.height()))
+        mid = self.canvas.mapToGlobal(SCREEN.boundingRect().center().toPoint())
+        d.move(mid - d.rect().center())
+
     def _popup(self, title: str) -> tuple[QDialog, QVBoxLayout]:
         # a popup window: a click anywhere outside closes it (same as Close / OK)
         d = KitPopup(self)
@@ -2232,7 +2239,7 @@ class KitWindow(MainWindow):
         lay.addLayout(row)
         d.setMinimumWidth(round(380 * self._pop_k))
         d.adjustSize()
-        d.move(self.mapToGlobal(self.rect().center()) - d.rect().center())
+        self._center_popup(d)
         b_no.setFocus()
         return d.exec() == QDialog.Accepted
 
@@ -2264,7 +2271,7 @@ class KitWindow(MainWindow):
         row.addWidget(close)
         lay.addLayout(row)
         d.resize(round(380 * self._pop_k), round(210 * self._pop_k))
-        d.move(self.geometry().center() - d.rect().center())
+        self._center_popup(d)
         d.exec()
 
     def greet_after_update(self) -> bool:
@@ -2339,7 +2346,7 @@ class KitWindow(MainWindow):
         close.clicked.connect(d.accept)
         lay.addWidget(close, alignment=Qt.AlignRight)
         d.resize(round(320 * self._pop_k), round(10 * self._pop_k))
-        d.move(self.geometry().center() - d.rect().center())
+        self._center_popup(d)
         d.exec()
 
     # ---- settings (the bottom side button) ------------------------------------
@@ -2415,7 +2422,7 @@ class KitWindow(MainWindow):
         buttons.addWidget(close)
         lay.addLayout(buttons)
         d.resize(round(340 * k), 10)
-        d.move(self.geometry().center() - d.rect().center())
+        self._center_popup(d)
         self._settings_dialog = (d, slider, theme)
         self._settings_apply = apply_btn
         state = {"reopen": False}
