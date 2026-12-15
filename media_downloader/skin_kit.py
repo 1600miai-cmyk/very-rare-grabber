@@ -12,7 +12,7 @@ import os
 import threading
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Slot
-from PySide6.QtGui import (QBitmap, QColor, QImage, QPainter, QPainterPath, QPalette, QPen, QPixmap,
+from PySide6.QtGui import (QBitmap, QColor, QFont, QImage, QPainter, QPainterPath, QPalette, QPen, QPixmap,
                            QRadialGradient, QRegion)
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
@@ -32,9 +32,26 @@ S = SIZE / ART
 
 CHARCOAL, CYAN, MINT, PINK = "#070b0e", "#05eded", "#e1ffff", "#ff64bd"
 DIM = "#6fb9b9"
-# blue phosphor CRT inside the display
-PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = "#cfe4f0", "#8fb0c6", "#f2f8fb", "#6f9cbd"   # phosphor (bright enough to read)
-CRT_BG, CRT_CORE, GLOW = "#1c0d15", "#5e3448", "#b88aa0"   # tube: a soft Miku-mouth pink
+# The display is a terminal: outlined boxes, one phosphor colour per theme, a reverse-video
+# title banner. Each theme has its own palette (the online preview uses the same values).
+TERM = {
+    "Default": dict(bg="#04100f", core="#0b2a28", fg="#9ff5e6", dim="#4f9d92", hi="#e3fffa",
+                    line="#2f7d74", hot="#ff64bd", hot_glow="#59ff64bd", glow="#3850ffdc",
+                    ok="#7dff9b", ban="#5effc9", ban_glow="#a65effc9", ban_ink="#032019",
+                    box="#8c04100f", lit="#595effc9", panel="#061614", crt=True),
+    "TETO": dict(bg="#13040b", core="#3a1226", fg="#ffb8d6", dim="#a8607f", hi="#fff0f6",
+                 line="#8a3d5f", hot="#5effc9", hot_glow="#595effc9", glow="#3dff78b4",
+                 ok="#7dff9b", ban="#ff86b4", ban_glow="#99ff86b4", ban_ink="#2a0614",
+                 box="#8c13040b", lit="#59ff86b4", panel="#1a0711", crt=True),
+    # OLED: one simple rule, everything black and cyan, flat (no glow, no glass)
+    "OLED": dict(bg="#000000", core="#000000", fg="#05eded", dim="#0a8e92", hi="#9ffcff",
+                 line="#05eded", hot="#05eded", hot_glow="#00000000", glow="#00000000",
+                 ok="#9ffcff", ban="#000000", ban_glow="#00000000", ban_ink="#05eded",
+                 box="#000000", lit="#00000000", panel="#000000", crt=False),
+}
+T = dict(TERM["Default"])          # the current theme's palette
+PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = T["fg"], T["dim"], T["hi"], T["line"]
+CRT_BG, CRT_CORE, GLOW = T["bg"], T["core"], T["fg"]
 
 with open(os.path.join(KIT, "layout.json")) as _f:
     LAYOUT: dict[str, list[int]] = json.load(_f)
@@ -47,28 +64,29 @@ def px(v: float) -> int:
 # Inside the display: a tighter layout in window pixels (the display spans x 115-607, y 190-551).
 # Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
 SCREEN_LAYOUT = {
-    "title": (140, 204, 440, 22),
-    "url": (138, 234, 366, 30), "paste": (508, 234, 80, 30),   # the whole placeholder fits
-    "format": (138, 272, 222, 30), "quality": (366, 272, 222, 30),
-    "saveLabel": (140, 311, 100, 28), "destination": (246, 311, 294, 28), "browse": (546, 311, 42, 28),
-    "download": (138, 348, 450, 36),    # pick the folder first, then download
-    "filename": (140, 394, 446, 22),
-    "progress": (138, 420, 450, 18),
-    "size": (140, 442, 210, 22), "percent": (350, 442, 70, 22), "speed": (420, 442, 166, 22),
-    "cancel": (178, 474, 170, 30), "openFolder": (356, 474, 190, 30),
-    "update": (222, 510, 130, 22),
+    "title": (122, 190, 476, 31),
+    "url": (122, 228, 378, 38), "paste": (506, 228, 92, 38),
+    "format": (122, 272, 235, 38), "quality": (363, 272, 235, 38),
+    "saveLabel": (124, 316, 60, 36), "destination": (188, 316, 352, 36), "browse": (546, 316, 52, 36),
+    "download": (122, 358, 476, 44),
+    "filename": (124, 409, 300, 24), "stat": (400, 409, 196, 24),
+    "progress": (122, 437, 476, 20),
+    "size": (124, 461, 200, 22), "percent": (328, 461, 100, 22), "speed": (400, 461, 196, 22),
+    "cancel": (158, 486, 196, 36), "openFolder": (362, 486, 200, 36),
+    "update": (222, 526, 130, 22),
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (360, 510, 140, 22),
+    "uninstall": (360, 526, 140, 22),
 }
 PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
                                    # (tools/make_solid_font.py): the CRT overlay draws the scanlines
 FALLBACK_FONT = "Departure Mono"  # only for the few signs the VT220 set lacks (… ↓ →)
-FONT_PX = 26                       # its dot grid is 20 per em: cap height ~17 px, 13 px advance
+FONT_PX = 21                       # terminal text (its dot grid is 20 per em)
+SMALL_PX, TINY_PX, BIG_PX = 18, 16, 23   # numbers; Update/Uninstall; DOWNLOAD
 # DEC "dot stretching": the VT100/VT220 lengthened every lit dot by one more along the
 # scanline (a row OR'd with itself shifted right), so thin strokes still lit the phosphor.
 # Qt's synthetic bold does exactly that: the glyph drawn again 1 px to the right.
-DOT_STRETCH = True
+DOT_STRETCH = False             # baked into the font file instead (Qt ignored the synthetic bold)
 
 
 def load_pixel_font() -> str:
@@ -88,6 +106,7 @@ TITLE_TEXT = "VERY RARE GRABBER"
 TITLE_SPACING = 2                  # px between letters: the title spans what it used to
 TITLE_FACE = "glass"               # "glass" (Glass TTY VT220, like the rest) or "rarecrt"
 TITLE_GLASS_PX, TITLE_GLASS_SPACING = 28, 6   # 17 letters x (14 + 6) px: as wide as before
+TITLE_BANNER_PX, TITLE_BANNER_SPACING = 25, 5   # the reverse-video title banner
 TITLE_PX = 22                      # Rare CRT (the artist's own title face): 13 px advance at 16 px
 # title phosphor + halo per theme, from the font pack (halo alpha as in its CSS)
 TITLE_COLOURS = {"Default": ("#baffed", (0x48, 0xff, 0xd6, 0x77)),
@@ -158,11 +177,6 @@ def saved_theme() -> str:
     return name if name in THEME_DIRS else "Default"
 
 
-_TUBE_COLOURS = dict(PHOS=PHOS, PHOS_DIM=PHOS_DIM, PHOS_HI=PHOS_HI, PHOS_LINE=PHOS_LINE,
-                     CRT_BG=CRT_BG, CRT_CORE=CRT_CORE, GLOW=GLOW)
-# OLED: true black display, flat cyan lines, no glass effects
-_OLED_COLOURS = dict(PHOS="#05eded", PHOS_DIM="#0a8e92", PHOS_HI="#9ffcff", PHOS_LINE="#05eded",
-                     CRT_BG="#000000", CRT_CORE="#000000", GLOW="#05eded")
 OLED = False
 
 
@@ -173,12 +187,15 @@ def set_theme(name: str) -> None:
         name = "Default"
     THEME, ART_DIR = name, THEME_DIRS[name]
     OLED = name == "OLED"
-    globals().update(_OLED_COLOURS if OLED else _TUBE_COLOURS)
+    T.clear()
+    T.update(TERM[name])
+    globals().update(PHOS=T["fg"], PHOS_DIM=T["dim"], PHOS_HI=T["hi"], PHOS_LINE=T["line"],
+                     CRT_BG=T["bg"], CRT_CORE=T["core"], GLOW=T["fg"])
     MOUTH = load_mouth(ART_DIR)
     SCREEN = screen_path()
     EATING = f"{THEME_NAMES[name]} is eating, wait a little"
 # the tongue (window px): a round dome, centred, its lower half hidden below the display
-PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
+PREVIEW_DIM = 0.75  # how much the display darkens the thumbnail so the controls stay readable
 
 
 def mix(a: QColor, b: QColor, t: float) -> QColor:
@@ -420,6 +437,54 @@ class ArtButton(HoverGrow, QAbstractButton):
         p.end()
 
 
+def term_box(p: QPainter, r: QRectF, hot: bool = False, lit: float = 0.0, radius: float = 4):
+    """The terminal's outlined box (what every control on the display is drawn as)."""
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(r, radius, radius)
+    p.fillPath(path, QColor(T["box"]))
+    line = QColor(T["hot"] if hot else T["line"])
+    if not hot and lit > 0:
+        line = mix(line, QColor(T["fg"] if T["crt"] else T["hot"]), lit)
+    if T["crt"]:                    # phosphor glow around the outline
+        g = QColor(T["hot_glow"] if hot else T["lit"])
+        a = g.alpha() * ((0.55 + 0.45 * lit) if hot else lit)
+        for wdt, k in ((7, 0.35), (4, 0.6)):
+            if a > 1:
+                c = QColor(g)
+                c.setAlpha(round(a * k))
+                p.setPen(QPen(c, wdt))
+                p.drawPath(path)
+        if hot and lit > 0:         # hot box: a faint inner fill on hover
+            c = QColor(T["hot"])
+            c.setAlpha(round(30 * lit))
+            p.fillPath(path, c)
+    elif hot and lit > 0:
+        c = QColor(T["hot"])
+        c.setAlpha(round(28 * lit))
+        p.fillPath(path, c)
+    p.setPen(QPen(line, 1.5))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(path)
+    p.restore()
+
+
+def term_text(p: QPainter, r: QRectF, text: str, colour: QColor, font, align=Qt.AlignCenter,
+              glow: bool = True):
+    """Phosphor text: crisp letters with a soft smear left and right (CRT themes only)."""
+    p.save()
+    p.setFont(font)
+    if glow and T["crt"]:
+        g = QColor(T["glow"])
+        p.setPen(g)
+        for dx in (-2, 2):
+            p.drawText(r.translated(dx, 0), align, text)
+    p.setPen(colour)
+    p.drawText(r, align, text)
+    p.restore()
+
+
 class PixelButton(HoverGrow, QAbstractButton):
     """Glossy cyan pill (the kit's button style) with a pixel-font label, or a pixel folder icon."""
 
@@ -428,7 +493,8 @@ class PixelButton(HoverGrow, QAbstractButton):
         self.setText(text)
         self.icon_name = icon
         self._hover_init()
-        self.GROW = 0.04
+        self.GROW = 0.0             # terminal boxes light up on hover, they don't grow
+        self.PRESS = 0.0
         self.pinkable = False       # the Download button: pink on hover/press, held while busy
         self._pink = 0.0
         self._held = False
@@ -447,79 +513,30 @@ class PixelButton(HoverGrow, QAbstractButton):
         self.setAttribute(Qt.WA_Hover)
 
     def paintEvent(self, _ev):
-        from PySide6.QtGui import QLinearGradient, QPen
+        """A terminal box: thin phosphor outline, text in the phosphor colour. Hover lights
+        the outline; DOWNLOAD is the theme's hot colour with a glow."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        rad = r.height() / 2
-        g = QLinearGradient(0, r.top(), 0, r.bottom())
         on = self.isEnabled()
-        if OLED:
-            self._paint_oled(p, r, rad, on)
-            return
-        lift = 1.0 + 0.06 * self._amt if not self.isDown() else 0.9
-        pk = self._pink if on else 0.0
-        for at, c, pc in ((0, "#ffffff", "#ffffff"), (0.42, "#b8e6df", "#ffc4e4"),
-                          (0.9, "#3a9e98", "#d9579d"), (1, "#e9fffb", "#ffeaf5")):
-            col = mix(QColor(c), QColor(pc), pk)
-            if not on:
-                col = QColor(col.red() // 3, col.green() // 3 + 20, col.blue() // 3 + 30)
-            elif lift != 1.0:
-                col = col.lighter(round(lift * 100))
-            g.setColorAt(at, col)
-        p.setPen(QPen(mix(QColor("#9fd8d0"), QColor("#ffb0da"), pk) if on else QColor("#2b5d66"), 2))
-        p.setBrush(g)
-        p.drawRoundedRect(r, rad, rad)
-        pill = QPainterPath()
-        pill.addRoundedRect(r, rad, rad)
-        self._paint_shine(p, pill)
-        p.setPen(QPen(QColor(255, 255, 255, 150 if on else 40), 1))       # top gloss line
-        p.drawLine(QPointF(r.left() + rad, r.top() + 3), QPointF(r.right() - rad, r.top() + 3))
-        ink = QColor("#000a0d" if on else "#2a4a50")
-        if self.icon_name == "folder":
-            p.setRenderHint(QPainter.Antialiasing, False)
-            u = 2                                                            # one icon pixel
-            x0, y0 = round(r.center().x()) - 8 * u // 2 * 1, round(r.center().y()) - 6 * u // 2 * 1
-            for (x, y, w, h) in ((0, 1, 3, 1), (0, 2, 8, 1), (0, 2, 1, 5), (7, 2, 1, 5), (0, 6, 8, 1)):
-                p.fillRect(x0 + x * u, y0 + y * u, w * u, h * u, ink)
-        else:
-            p.setRenderHint(QPainter.Antialiasing, False)
-            p.setFont(self.font())
-            p.setPen(ink)
-            p.drawText(self.rect().adjusted(0, 1, 0, 1), Qt.AlignCenter, self.text())
+        hot = self.pinkable
+        lit = max(self._amt, self._pink if hot else 0.0) if on else 0.0
+        if self.isDown():
+            lit = 1.0
+        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        if not on:
+            p.setOpacity(0.35 if not hot else 0.5)
+        term_box(p, r, hot=hot, lit=lit)
+        ink = QColor(T["hi"] if hot else (T["fg"] if on else T["dim"]))
+        term_text(p, QRectF(self.rect()).adjusted(0, 1, 0, 1), self.text(), ink, self.font(),
+                  Qt.AlignCenter, glow=on)
         if self.hasFocus() and self.focusReason_keyboard:      # only when reached with Tab
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(QPen(QColor(255, 255, 255, 120), 1))
+            pen = QPen(QColor(T["hi"]), 1, Qt.DashLine)
+            p.setPen(pen)
             p.setBrush(Qt.NoBrush)
-            p.drawRoundedRect(r.adjusted(2, 2, -2, -2), rad - 2, rad - 2)
+            p.drawRoundedRect(r.adjusted(3, 3, -3, -3), 2, 2)
         p.end()
 
     focusReason_keyboard = False
-
-    def _paint_oled(self, p: QPainter, r: QRectF, rad: float, on: bool):
-        """OLED: black pill, thin cyan line (pink when held or hovered), cyan text."""
-        from PySide6.QtGui import QPen
-        pk = self._pink if on else 0.0
-        line = mix(QColor(CYAN), QColor(PINK), pk) if on else QColor("#0b4446")
-        fill = QColor(line)
-        fill.setAlpha(round((30 if self.isDown() else 18 * self._amt) if on else 0))
-        p.setPen(QPen(line, 2))
-        p.setBrush(QColor(0, 0, 0))
-        p.drawRoundedRect(r, rad, rad)
-        p.setBrush(fill)
-        p.drawRoundedRect(r, rad, rad)
-        ink = line if on else QColor("#0b4446")
-        p.setRenderHint(QPainter.Antialiasing, False)
-        if self.icon_name == "folder":
-            u = 2
-            x0, y0 = round(r.center().x()) - 8, round(r.center().y()) - 6
-            for (x, y, w, h) in ((0, 1, 3, 1), (0, 2, 8, 1), (0, 2, 1, 5), (7, 2, 1, 5), (0, 6, 8, 1)):
-                p.fillRect(x0 + x * u, y0 + y * u, w * u, h * u, ink)
-        else:
-            p.setFont(self.font())
-            p.setPen(ink)
-            p.drawText(r, Qt.AlignCenter, self.text())
-        p.end()
 
     def _set_pink(self, v):
         self._pink = float(v)
@@ -642,15 +659,43 @@ class WelcomeBox(QFrame):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(QColor(PHOS_LINE), 3))
-        p.setBrush(QColor(CRT_BG))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), 14, 14)
+        p.setPen(QPen(QColor(T["line"]), 2))
+        p.setBrush(QColor(T["panel"]))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
         p.end()
 
 
 class KitCombo(QComboBox):
     """A drop-down whose list opens at once, already in the screen's colours: no Qt slide
     (the little jump), no Windows fade or shadow, and no white first frame."""
+
+    prefix = ""                 # a dim label inside the box, before the value (FMT, QUAL)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_Hover)
+
+    def paintEvent(self, _ev):
+        """A terminal box: dim prefix, the short value (MP4, 1080p) and a small arrow."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        lit = 1.0 if (self.underMouse() or self.hasFocus()) and self.isEnabled() else 0.0
+        if not self.isEnabled():
+            p.setOpacity(0.4)
+        term_box(p, QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75), lit=lit)
+        r = QRectF(self.rect()).adjusted(9, 1, -12, 1)
+        f = self.font()
+        x = r.left()
+        if self.prefix:
+            term_text(p, r, self.prefix, QColor(T["dim"]), f, Qt.AlignLeft | Qt.AlignVCenter)
+            x += self.fontMetrics().horizontalAdvance(self.prefix + " ")
+        value = self.currentText().split(" (")[0]
+        term_text(p, QRectF(x, r.top(), r.right() - x - 14, r.height()), value, QColor(T["hi"]), f,
+                  Qt.AlignLeft | Qt.AlignVCenter)
+        small = QFont(f)
+        small.setPixelSize(TINY_PX)
+        term_text(p, r, "▾", QColor(T["dim"]), small, Qt.AlignRight | Qt.AlignVCenter, glow=False)
+        p.end()
 
     def showPopup(self):
         QApplication.setEffectEnabled(Qt.UI_AnimateCombo, False)
@@ -661,7 +706,7 @@ class KitCombo(QComboBox):
             for w in (box, self.view(), self.view().viewport()):
                 pal = w.palette()
                 for role in (QPalette.Window, QPalette.Base):
-                    pal.setColor(role, QColor("black" if OLED else CRT_BG))
+                    pal.setColor(role, QColor(T["bg"]))
                 w.setPalette(pal)
                 w.setAutoFillBackground(True)
             no_system_animation(box)
@@ -680,11 +725,11 @@ class KitPopup(QDialog):
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        width = 2 if OLED else 3
-        p.setPen(QPen(QColor(CYAN if OLED else PHOS_LINE), width))
-        p.setBrush(QColor("black" if OLED else CRT_BG))
+        width = 2
+        p.setPen(QPen(QColor(T["line"]), width))
+        p.setBrush(QColor(T["panel"]))
         half = width / 2
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(half, half, -half, -half), 14, 14)
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(half, half, -half, -half), 6, 6)
         p.end()
 
 
@@ -706,7 +751,7 @@ class NotchSlider(QSlider):
             x = round(self.HANDLE / 2 + span * i / n) - 1
             on = i <= self.value() - self.minimum()
             p.fillRect(QRectF(x, y, max(3, round(3 * k)), round(6 * k)),
-                       QColor(("#05eded" if OLED else "#3a9e98") if on else ("#0b4446" if OLED else PHOS_LINE)))
+                       QColor(T["fg"] if on else T["line"]))
         p.end()
 
 
@@ -761,38 +806,36 @@ class SegmentBar(QWidget):
         self.update()
 
     def paintEvent(self, _ev):
+        """Outlined bar filled with small phosphor blocks (7 px, 2 px apart)."""
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        bw = 2
-        r = QRectF(self.rect()).adjusted(bw / 2, bw / 2, -bw / 2, -bw / 2)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(26, 10, 18, 210))
-        p.drawRoundedRect(r, 6, 6)
-        inner = r.adjusted(4, 4, -4, -4)
-        seg, gap = 10, 2
+        r = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
+        p.setPen(QPen(QColor(T["line"]), 1.5))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(r, 2, 2)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        inner = QRectF(self.rect()).adjusted(3, 3, -3, -3)
+        seg, gap = 7, 2
         step = seg + gap
         n = max(1, int((inner.width() + gap) // step))
         if self._value is None:
-            span = max(3, n // 4)
-            lit = {(self._phase + i) % (n + span) - span for i in range(span)}
+            span = max(3, n // 5)
+            lit = [(self._phase + i) % (n + span) - span for i in range(span)]
         else:
-            lit = set(range(round(n * max(0.0, min(100.0, self._shown.x)) / 100)))
-        glow = QColor(GLOW)
-        glow.setAlpha(35)
-        for i in lit:                   # phosphor bloom around each lit segment
-            if 0 <= i < n:
-                p.setBrush(glow)
-                p.drawRect(QRectF(inner.left() + i * step - 2, inner.top() - 2, seg + 4, inner.height() + 4))
-        p.setBrush(QColor(PHOS if OLED else "#86aecb"))
+            fill = inner.width() * max(0.0, min(100.0, self._shown.x)) / 100
+            lit = [i for i in range(n) if i * step < fill]
+        ink = QColor(T["hi"] if T["crt"] else T["fg"])
+        if T["crt"]:
+            g = QColor(T["glow"])
+            for i in lit:
+                if 0 <= i < n:
+                    p.fillRect(QRectF(inner.left() + i * step - 1, inner.top() - 1, seg + 2, inner.height() + 2), g)
         for i in lit:
             if 0 <= i < n:
-                p.drawRect(QRectF(inner.left() + i * step, inner.top(), seg, inner.height()))
-        p.setPen(QColor(PHOS_LINE))
-        pen = p.pen()
-        pen.setWidthF(bw)
-        p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
-        p.drawRoundedRect(r, 6, 6)
+                w = seg
+                if self._value is not None:
+                    w = min(seg, inner.width() * max(0.0, min(100.0, self._shown.x)) / 100 - i * step)
+                p.fillRect(QRectF(inner.left() + i * step, inner.top(), max(1.0, w), inner.height()), ink)
         p.end()
 
 
@@ -820,7 +863,7 @@ def blue_tint(img: QImage) -> QImage:
     g = img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_RGB32)
     p = QPainter(g)
     p.setCompositionMode(QPainter.CompositionMode_Multiply)
-    p.fillRect(g.rect(), QColor("#05eded" if OLED else "#6fc0ff"))
+    p.fillRect(g.rect(), QColor(T["fg"]))
     p.end()
     return g
 
@@ -847,6 +890,10 @@ class CRTOverlay(QWidget):
         self._idle.timeout.connect(self._tick)
         if not OLED:
             self._idle.start()
+
+    def refresh(self):
+        """Take a fresh look at the display on the next tick (its text just changed)."""
+        self._bleed_at = 0.0
 
     IDLE_BAND_S = 7.0       # seconds for the refresh band to roll top to bottom
     BLEED_EVERY = 0.9       # seconds between fresh looks at what's on screen
@@ -1012,16 +1059,23 @@ class CRTOverlay(QWidget):
         for x in range(0, w, 3):
             for i, c in enumerate(((255, 40, 60, 12), (40, 255, 120, 9), (60, 120, 255, 16))):
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
-        # scanlines
+        # scanlines, in the tube's own darkest colour
+        scan = QColor(T["bg"]).darker(160)
+        scan.setAlpha(62)
         for y in range(0, h, 3):
-            p.fillRect(QRectF(0, y + 2, w, 1), QColor(18, 0, 8, 80))
+            p.fillRect(QRectF(0, y + 2, w, 1), scan)
         # faded phosphor haze: washes out every colour on the glass a little
-        p.fillRect(QRectF(0, 0, w, h), QColor(225, 195, 210, 26))
+        haze = mix(QColor(T["fg"]), QColor("white"), 0.5)
+        haze.setAlpha(6)
+        p.fillRect(QRectF(0, 0, w, h), haze)
         # vignette: tube corners fall off into black
         g = QRadialGradient(QPointF(w / 2, h / 2), max(w, h) * 0.62)
         g.setColorAt(0.0, QColor(0, 0, 0, 0))
-        g.setColorAt(0.7, QColor(16, 0, 8, 15))
-        g.setColorAt(1.0, QColor(16, 0, 8, 95))
+        corner = QColor(T["bg"]).darker(200)
+        corner.setAlpha(15)
+        g.setColorAt(0.7, corner)
+        corner.setAlpha(75)
+        g.setColorAt(1.0, corner)
         p.fillRect(QRectF(0, 0, w, h), g)
         # curved glass reflection, upper left
         refl = QPainterPath()
@@ -1131,66 +1185,64 @@ class KitCanvas(QWidget):
         dpr = self.devicePixelRatioF()
         if getattr(self, "_title_pm", None) is None or self._title_pm.devicePixelRatio() != dpr:
             self._title_pm = self._render_title(dpr)
-        r = QRectF(*rect("title"))
-        pm = self._title_pm
-        p.drawPixmap(QPointF(r.center().x() - pm.width() / dpr / 2, r.center().y() - pm.height() / dpr / 2), pm)
+        x, y, _w, _h = rect("title")
+        p.save()
+        p.setClipPath(SCREEN)                # the glow stays inside the display
+        p.drawPixmap(QPointF(x - self.BANNER_PAD, y - self.BANNER_PAD), self._title_pm)
+        p.restore()
+
+    BANNER_PAD = 16
 
     def _render_title(self, dpr: float) -> QPixmap:
-        """The title in the artist's Rare CRT face: crisp pixel letters with a soft phosphor
-        glow and a wider halo, like the font pack's .glow style."""
-        from PySide6.QtGui import QFont, QFontMetricsF
-        family = load_title_font() if TITLE_FACE == "rarecrt" else None
-        if TITLE_FACE == "glass" and self.title_font:     # the VT220 face, wide-spaced, dot-stretched
-            f = pixel_font(self.title_font.family(), TITLE_GLASS_PX)
-            f.setLetterSpacing(QFont.AbsoluteSpacing, TITLE_GLASS_SPACING)
-            phosphor, halo = TITLE_COLOURS.get(THEME, TITLE_COLOURS["Default"])
-        elif family:
-            f = QFont(family)
-            f.setPixelSize(TITLE_PX)
-            f.setHintingPreference(QFont.PreferNoHinting)
-            f.setStyleStrategy(QFont.NoAntialias)
-            f.setLetterSpacing(QFont.AbsoluteSpacing, TITLE_SPACING)   # as wide as the old title
-            phosphor, halo = TITLE_COLOURS.get(THEME, TITLE_COLOURS["Default"])
-        else:                                   # fallback: the pixel face, as before
-            f = QFont(self.title_font)
-            f.setLetterSpacing(QFont.AbsoluteSpacing, 6)
-            phosphor, halo = PHOS_HI, (*QColor(GLOW).getRgb()[:3], 90)
-        fm = QFontMetricsF(f)
-        pad = 10
-        w, h = fm.horizontalAdvance(TITLE_TEXT) + 2 * pad, fm.height() + 2 * pad
-        W, H = round(w * dpr), round(h * dpr)
+        """The title as a reverse-video banner: a lit phosphor bar with dark letters (CRT
+        themes glow around it); OLED: a black bar outlined in cyan, cyan letters."""
+        x, y, w, h = rect("title")
+        pad = self.BANNER_PAD
+        W, H = w + 2 * pad, h + 2 * pad
+        f = pixel_font(self.title_font.family(), TITLE_BANNER_PX)
+        f.setBold(False)
+        f.setLetterSpacing(QFont.AbsoluteSpacing, TITLE_BANNER_SPACING)
+        bar = QRectF(pad, pad, w, h)
 
-        def layer(colour: QColor) -> QPixmap:
-            pm = QPixmap(W, H)
+        def layer(fill: QColor, k: int = 1) -> QPixmap:
+            pm = QPixmap(round(W * dpr), round(H * dpr))
             pm.setDevicePixelRatio(dpr)
             pm.fill(Qt.transparent)
             q = QPainter(pm)
-            q.setFont(f)
-            q.setPen(colour)
-            q.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, TITLE_TEXT)
+            q.setRenderHint(QPainter.Antialiasing)
+            q.setPen(Qt.NoPen)
+            q.setBrush(fill)
+            q.drawRoundedRect(bar, 2, 2)
             q.end()
+            if k > 1:
+                small = pm.scaled(max(1, pm.width() // k), max(1, pm.height() // k),
+                                  Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+                pm = small.scaled(pm.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+                pm.setDevicePixelRatio(dpr)
             return pm
 
-        def blur(pm: QPixmap, k: int) -> QPixmap:
-            small = pm.scaled(max(1, W // k), max(1, H // k), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            out = small.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            out.setDevicePixelRatio(dpr)
-            return out
-
-        out = QPixmap(W, H)
+        out = QPixmap(round(W * dpr), round(H * dpr))
         out.setDevicePixelRatio(dpr)
         out.fill(Qt.transparent)
         q = QPainter(out)
+        q.setRenderHint(QPainter.Antialiasing)
         q.setRenderHint(QPainter.SmoothPixmapTransform)
-        halo_c = QColor(halo[0], halo[1], halo[2])
-        q.setOpacity(halo[3] / 255)
-        wide = blur(layer(halo_c), 5)
-        q.drawPixmap(0, 0, wide)                # 0.18em halo
-        q.drawPixmap(0, 0, wide)
-        q.setOpacity(0.55)
-        q.drawPixmap(0, 0, blur(layer(QColor(phosphor)), 2))   # 0.06em glow
-        q.setOpacity(1.0)
-        q.drawPixmap(0, 0, layer(QColor(phosphor)))            # the crisp letters
+        if T["crt"]:
+            glow = QColor(T["ban_glow"])
+            q.drawPixmap(0, 0, layer(glow, 10))          # wide halo
+            q.drawPixmap(0, 0, layer(glow, 10))
+            q.drawPixmap(0, 0, layer(glow, 4))           # close glow
+            q.drawPixmap(0, 0, layer(QColor(T["ban"])))
+            ink = QColor(T["ban_ink"])
+        else:
+            q.setPen(QPen(QColor(T["fg"]), 1.5))
+            q.setBrush(QColor(T["ban"]))
+            q.drawRoundedRect(bar.adjusted(0.75, 0.75, -0.75, -0.75), 2, 2)
+            ink = QColor(T["ban_ink"])
+        q.setFont(f)
+        q.setPen(ink)
+        # letter spacing adds room after the last letter too: shift by half of it to centre
+        q.drawText(bar.translated(TITLE_BANNER_SPACING / 2, 1), Qt.AlignCenter, TITLE_TEXT)
         q.end()
         return out
 
@@ -1255,103 +1307,65 @@ def scale_css(css: str, k: float) -> str:
     return re.sub(r"(font-size:\s*)?(\d+)px", one, css)
 
 
+def _rgba(c: str) -> str:
+    q = QColor(c)
+    return f"rgba({q.red()}, {q.green()}, {q.blue()}, {q.alpha()})"
+
+
 def kit_css(mono: str) -> str:
+    """The display and its popups as a terminal, in the current theme's palette."""
     fs = f"{FONT_PX}px"
+    fg, dim, hi, line, hot = T["fg"], T["dim"], T["hi"], T["line"], T["hot"]
+    box, bg, ok = _rgba(T["box"]), T["bg"], T["ok"]
     return f"""
-    * {{ font-family: "{mono}", "{FALLBACK_FONT}"; color: {PHOS}; font-size: {fs}; font-weight: {"bold" if DOT_STRETCH else "normal"}; }}
-    QToolTip {{ background: {CHARCOAL}; color: {MINT}; border: 1px solid {CYAN}; font-size: 16px; }}
+    * {{ font-family: "{mono}", "{FALLBACK_FONT}"; color: {fg}; font-size: {fs}; font-weight: {"bold" if DOT_STRETCH else "normal"}; }}
+    QToolTip {{ background: {T["panel"]}; color: {hi}; border: 1px solid {line}; font-size: 16px; }}
     QLineEdit {{
-        background: rgba(26, 10, 18, 210); border: 2px solid {PHOS_LINE}; border-radius: 6px;
-        padding: 0 3px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
+        background: {box}; border: 2px solid {line}; border-radius: 4px;
+        padding: 0 7px; font-size: {fs}; color: {fg}; selection-background-color: {line};
+        selection-color: {hi};
     }}
-    QLineEdit:focus {{ border-color: {PHOS_HI}; }}
-    QLineEdit#url {{ border-color: {PINK}; }}               /* the link field is pink */
-    QLineEdit#url:focus {{ border-color: #ff9ad4; }}
-    QLineEdit[error="true"] {{ border-color: {PINK}; }}
-    QComboBox {{
-        color: #04161a; font-size: {fs}; padding-left: 14px;
-        border: 2px solid #9fd8d0; border-radius: 14px;
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
-                                    stop:0.9 #3a9e98, stop:1 white);
-    }}
-    QComboBox:hover {{
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #cdeee8,
-                                    stop:0.9 #4bb2aa, stop:1 white);
-    }}
-    QComboBox:focus {{ border-color: {PINK}; }}
-    QComboBox::drop-down {{ border: 0; width: 30px; }}
-    QComboBox::down-arrow {{ image: url("{os.path.join(KIT, 'arrow.png').replace(os.sep, '/')}");
-                             width: 12px; height: 8px; }}
+    QLineEdit:focus {{ border-color: {fg if T["crt"] else hot}; }}
+    QLineEdit#url {{ color: {hi}; }}
+    QLineEdit[error="true"] {{ border-color: {hot}; }}
     QComboBox QAbstractItemView {{
-        background: {CRT_BG}; color: {PHOS}; border: 2px solid {PHOS_LINE}; font-size: {fs};
-        selection-background-color: {PHOS_LINE}; selection-color: black; outline: 0;
+        background: {bg}; color: {fg}; border: 2px solid {line}; font-size: {fs};
+        selection-background-color: {line}; selection-color: {hi}; outline: 0;
     }}
-    QLabel#percent {{ color: {PHOS_HI}; }}
-    QLabel#saveLabel {{ color: {PHOS_DIM}; }}
-    QPushButton#uninstall {{ background: transparent; border: 0; color: {PHOS_DIM};
-                             text-decoration: underline; }}
-    QPushButton#uninstall:hover {{ color: {PHOS_HI}; }}
-    QLabel[state="idle"] {{ color: {PHOS_DIM}; }}
-    QLabel[state="error"] {{ color: {PINK}; }}
-    QLabel[state="done"] {{ color: #6ef29a; }}
+    QLabel#prefix, QLabel#saveLabel {{ color: {dim}; background: transparent; }}
+    #download {{ font-size: {BIG_PX}px; }}
+    QLabel#filename {{ color: {hi}; }}
+    QLabel#stat {{ color: {dim}; }}
+    QLabel#size, QLabel#speed {{ color: {dim}; font-size: {SMALL_PX}px; }}
+    QLabel#percent {{ color: {hi}; font-size: {SMALL_PX}px; }}
+    QPushButton#uninstall {{ background: transparent; border: 0; color: {dim}; font-size: {TINY_PX}px; }}
+    QPushButton#uninstall:hover {{ color: {hi}; }}
+    QLabel[state="idle"], QLabel#stat[state="idle"] {{ color: {dim}; }}
+    QLabel[state="error"], QLabel#stat[state="error"] {{ color: {hot}; }}
+    QLabel[state="done"], QLabel#stat[state="done"] {{ color: {ok}; }}
     QDialog {{ background: transparent; border: none; }}
-    QDialog QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
-    QListWidget {{ background: rgba(1, 8, 22, 210); border: 2px solid {PHOS_LINE}; border-radius: 8px;
-                   padding: 4px; }}
-    QListWidget::item:selected {{ background: {PHOS_LINE}; color: black; }}
-    QDialog QPushButton {{
-        color: #04161a; padding: 2px 14px; min-height: 24px;
-        border: 2px solid #9fd8d0; border-radius: 14px;
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
-                                    stop:0.9 #3a9e98, stop:1 white);
+    QDialog QLabel#head {{ color: {hi}; letter-spacing: 4px; }}
+    QListWidget {{ background: {box}; border: 2px solid {line}; border-radius: 4px; padding: 4px; }}
+    QListWidget::item:selected {{ background: {line}; color: {hi}; }}
+    QDialog QPushButton, QFrame#welcome QPushButton {{
+        color: {hi}; background: {box}; padding: 2px 14px; min-height: 26px;
+        border: 2px solid {line}; border-radius: 4px;
     }}
-    QDialog QPushButton:disabled {{ color: #2d5d5a; }}
+    QDialog QPushButton:hover, QFrame#welcome QPushButton:hover {{ border-color: {fg if T["crt"] else hi}; }}
+    QDialog QPushButton:default, QDialog QPushButton#ok, QFrame#welcome QPushButton {{ border-color: {hot}; }}
+    QDialog QPushButton:disabled {{ color: {dim}; border-color: {line}; }}
     QSlider#size {{ min-height: 34px; }}
     QPushButton#apply {{ padding: 2px 16px; }}
-    QSlider#size::groove:horizontal {{ height: 6px; background: {PHOS_LINE}; border-radius: 3px; }}
-    QSlider#size::sub-page:horizontal {{ background: #3a9e98; border-radius: 3px; }}
+    QSlider#size::groove:horizontal {{ height: 4px; background: {line}; border-radius: 2px; }}
+    QSlider#size::sub-page:horizontal {{ background: {fg}; border-radius: 2px; }}
     QSlider#size::handle:horizontal {{
-        width: 18px; margin: -8px 0; border-radius: 10px; border: 2px solid #9fd8d0;
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.5 #b8e6df, stop:1 #3a9e98);
+        width: 14px; margin: -7px 0; border-radius: 8px; border: 2px solid {hi}; background: {bg};
     }}
-    QSlider#size::handle:horizontal:hover {{ border-color: {PINK}; }}
-    QLabel#sizeValue {{ color: {PHOS_HI}; }}
-    QLabel#hint {{ color: {PHOS_DIM}; font-size: 16px; }}
+    QSlider#size::handle:horizontal:hover {{ border-color: {hot}; }}
+    QLabel#sizeValue {{ color: {hi}; }}
+    QLabel#hint {{ color: {dim}; font-size: 16px; }}
     QFrame#welcome QLabel {{ background: transparent; }}
-    QFrame#welcome QLabel#head {{ color: {PHOS_HI}; letter-spacing: 4px; }}
-    QFrame#welcome QPushButton {{
-        color: #04161a; padding: 2px 18px; min-height: 26px;
-        border: 2px solid #9fd8d0; border-radius: 14px;
-        background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 white, stop:0.42 #b8e6df,
-                                    stop:0.9 #3a9e98, stop:1 white);
-    }}
-    QFrame#welcome QPushButton:hover {{ border-color: {PINK}; }}
-    """ + (oled_css() if OLED else "")
-
-
-def oled_css() -> str:
-    """OLED theme: everything on the display flat black with thin cyan lines."""
-    arrow = os.path.join(KIT, "oled", "arrow.png").replace(os.sep, "/")
-    return f"""
-    QLineEdit {{ background: black; border: 2px solid #0a8e92; color: {PHOS_HI}; }}
-    QLineEdit:focus {{ border-color: {CYAN}; }}
-    QLineEdit#url {{ border-color: {PINK}; }}
-    QComboBox, QComboBox:hover {{ background: black; color: {CYAN}; border: 2px solid {CYAN}; }}
-    QComboBox:hover {{ background: rgba(5, 237, 237, 28); }}
-    QComboBox::down-arrow {{ image: url("{arrow}"); }}
-    QComboBox QAbstractItemView {{ background: black; color: {CYAN}; border: 2px solid {CYAN};
-                                   selection-background-color: {CYAN}; selection-color: black; }}
-    QListWidget {{ background: black; border: 2px solid #0a8e92; }}
-    QDialog QPushButton, QFrame#welcome QPushButton {{
-        background: black; color: {CYAN}; border: 2px solid {CYAN};
-    }}
-    QDialog QPushButton:hover, QFrame#welcome QPushButton:hover {{
-        background: rgba(5, 237, 237, 28); border-color: {PINK}; color: {PINK};
-    }}
-    QDialog QPushButton:disabled {{ color: #0b4446; border-color: #0b4446; }}
-    QSlider#size::groove:horizontal {{ background: #0b4446; }}
-    QSlider#size::sub-page:horizontal {{ background: {CYAN}; }}
-    QSlider#size::handle:horizontal {{ background: black; border: 2px solid {CYAN}; }}
+    QFrame#welcome QLabel#head {{ color: {hi}; letter-spacing: 4px; }}
     """
 
 
@@ -1413,26 +1427,42 @@ class KitWindow(MainWindow):
         self.url_edit.returnPressed.connect(self._add_job)
         self.url_edit.textEdited.connect(self._clear_url_error)
         self.url_edit.textEdited.connect(self._check_secret)
-        self.paste_btn = pix("paste", "Paste", "Paste the link from the clipboard", self._paste)
+        link = QLabel("LINK", self.url_edit)           # dim prefix inside the box
+        link.setObjectName("prefix")
+        link.setAttribute(Qt.WA_TransparentForMouseEvents)
+        link.ensurePolished()                         # the style sheet's font, not the default
+        lw = link.fontMetrics().horizontalAdvance("LINK ")
+        link.setGeometry(9, 0, lw, rect("url")[3])
+        link.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.url_edit.setTextMargins(lw + 2, 0, 0, 0)
+        self.link_prefix = link
+        self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard (V)", self._paste)
 
         self.format_combo = place(KitCombo(), "format")
+        self.format_combo.prefix = "FMT"
         self.format_combo.addItems(list(FORMATS.keys()))
         self.format_combo.setAccessibleName("Format")
         self.quality_combo = place(KitCombo(), "quality")
+        self.quality_combo.prefix = "QUAL"
         self.quality_combo.setAccessibleName("Quality")
-        self.download_btn = pix("download", "↓ DOWNLOAD", "Download", self._add_job)
+        self.download_btn = pix("download", "DOWNLOAD", "Download", self._add_job)
         self.download_btn.pinkable = True
 
         # ---- destination
-        self.save_label = place(QLabel("Save to"), "saveLabel")
+        self.save_label = place(QLabel("SAVE"), "saveLabel")
         self.save_label.setObjectName("saveLabel")
         self.out_edit = place(QLineEdit(), "destination")
         self.out_edit.setAccessibleName("Save to")
-        self.browse_btn = pix("browse", "", "Choose folder", self._browse, icon="folder")
+        self.browse_btn = pix("browse", "[B]", "Choose folder (B)", self._browse)
 
         # ---- status
+        # the job's file name on the left, the status (eating, COMPLETED !) on the right;
+        # with no job, the status alone takes the whole line
+        self.title_label = place(QLabel(), "filename")
+        self.title_label.setObjectName("filename")
+        self.title_label.hide()
         self.name_label = place(QLabel(), "filename")
-        self.name_label.setObjectName("filename")
+        self.name_label.setObjectName("stat")
         self.percent_label = place(QLabel(), "percent")
         self.percent_label.setObjectName("percent")
         self.percent_label.setAlignment(Qt.AlignCenter)
@@ -1445,13 +1475,13 @@ class KitWindow(MainWindow):
         self.speed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         # ---- actions
-        self.cancel_btn = pix("cancel", "Cancel", "Cancel the download", self._cancel)
+        self.cancel_btn = pix("cancel", "[C] CANCEL", "Cancel the download (C)", self._cancel)
         self.cancel_btn.setEnabled(False)
-        self.open_btn = pix("openFolder", "Open folder", "Open the download folder", self._open_folder)
-        self.update_btn = place(QPushButton("Update"), "update")
+        self.open_btn = pix("openFolder", "[O] OPEN FOLDER", "Open the download folder (O)", self._open_folder)
+        self.update_btn = place(QPushButton("[U] Update"), "update")
         self.update_btn.setObjectName("uninstall")
         self.update_btn.setCursor(Qt.PointingHandCursor)
-        self.update_btn.setToolTip("Get the newest version from GitHub")
+        self.update_btn.setToolTip("Get the newest version from GitHub (U)")
         self.update_btn.clicked.connect(self._check_update)
         self.uninstall_btn = place(QPushButton("Uninstall"), "uninstall")
         self.uninstall_btn.setObjectName("uninstall")
@@ -1603,15 +1633,39 @@ class KitWindow(MainWindow):
         more = len(self.queue)
         if more and state not in ("idle",):
             size = size or f"+{more} waiting"
-        lab = self.name_label
+        lab, tl = self.name_label, self.title_label
+        job = self._job_name() if state in ("", "done") else ""
+        x, y, w, h = rect("filename")
+        sx, _sy, sw, _sh = rect("stat")
+        if job:                          # file name left, status right
+            shown = name.split(",")[0] + "…" if name == EATING else name
+            lab.setGeometry(sx, y, sw, h)
+            lab.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            lab_w = min(sw, lab.fontMetrics().horizontalAdvance(shown) + 6)
+            tl.setGeometry(x, y, sx + sw - x - lab_w - 12, h)
+            tl.setText(tl.fontMetrics().elidedText(job, Qt.ElideMiddle, tl.width() - 4))
+            tl.setToolTip(job)
+            tl.show()
+        else:                            # the status alone, across the line
+            shown = name
+            lab.setGeometry(x, y, sx + sw - x, h)
+            lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            tl.hide()
         lab.setProperty("state", state)
-        lab.setText(lab.fontMetrics().elidedText(name, Qt.ElideMiddle, lab.width() - 4))
+        lab.setText(lab.fontMetrics().elidedText(shown, Qt.ElideMiddle, lab.width() - 4))
         lab.setToolTip(tip if tip is not None else name)
         lab.style().unpolish(lab)
         lab.style().polish(lab)
+        if hasattr(self, "crt") and getattr(self, "_last_status", None) != (name, state):
+            self._last_status = (name, state)
+            self.crt.refresh()          # a new message: the bleed follows at once (no ghost)
         self.percent_label.setText(percent)
         self.size_label.setText(size)
         self.speed_label.setText(speed)
+
+    def _job_name(self) -> str:
+        """The file being downloaded (or just downloaded), for the left of the status line."""
+        return getattr(self, "_job_file", "") or getattr(self, "_title", "")
 
     def _url_error(self, msg: str):
         self.url_edit.setProperty("error", True)
@@ -1662,6 +1716,7 @@ class KitWindow(MainWindow):
             self._running_url = nxt
             self._start_preview(nxt)
             self._title = ""
+            self._job_file = ""
             self.bar.setValue(None)
             self._set_status(EATING, state="")
 
@@ -1693,6 +1748,7 @@ class KitWindow(MainWindow):
             except OSError:
                 nbytes = 0
             self._bump_stats(nbytes)
+            self._job_file = os.path.basename(info) if info else ""
             self._set_status(DONE, state="done", tip=info)
             sound.play("complete")          # finished chime (50% volume)
         elif info == "Cancelled":
@@ -1703,6 +1759,7 @@ class KitWindow(MainWindow):
             self.bar.setValue(0)
             self._set_status(info.splitlines()[0] if info else "Download failed", state="error", tip=info)
         self._title = ""
+        self._job_file = ""
         self._running_url = None
         self._stop_preview()            # back to a black display (the next job restarts it)
         super()._on_finished(row, ok, info)
@@ -1843,6 +1900,16 @@ class KitWindow(MainWindow):
     def keyPressEvent(self, ev):
         if self._secret and ev.key() == Qt.Key_Escape:
             return self._secret_stop()
+        # the terminal's key hints ([C] CANCEL, [O] OPEN FOLDER, [B], [U], V = paste); a
+        # text field keeps its letters, so these only fire when nothing is being typed
+        keys = {Qt.Key_C: self.cancel_btn, Qt.Key_O: self.open_btn, Qt.Key_B: self.browse_btn,
+                Qt.Key_U: self.update_btn, Qt.Key_V: self.paste_btn}
+        btn = keys.get(ev.key())
+        if (btn is not None and not self._secret and not ev.modifiers() & ~Qt.KeypadModifier
+                and not isinstance(QApplication.focusWidget(), QLineEdit)):
+            if btn.isEnabled() and btn.isVisible():
+                btn.click()
+            return
         super().keyPressEvent(ev)
 
     def _finish_close(self):
@@ -2307,7 +2374,7 @@ class KitWindow(MainWindow):
             lab = QLabel(text)
             lab.setAlignment(Qt.AlignCenter)
             if name == "done":
-                lab.setStyleSheet("color: #6ef29a;")
+                lab.setStyleSheet(f"color: {T['ok']};")
             elif name:
                 lab.setObjectName(name)
             lay.addWidget(lab)
