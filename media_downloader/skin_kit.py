@@ -1,4 +1,4 @@
-"""Tom's own design (default): the glossy round head from his design kit.
+"""The Very Rare design (default): the glossy round head from the design kit.
 
 The shell artwork, button crops and positions come straight from the kit (media_downloader/kit/,
 made by tools/make_kit_assets.py). Every control sits inside the dark display; the lower rim
@@ -153,7 +153,7 @@ def screen_path() -> QPainterPath:
 
 SCREEN = screen_path()
 DONE = "COMPLETED !"
-EATING = "miku is eating, wait a little"   # status line while a download runs (Tom's wording)
+EATING = "miku is eating, wait a little"   # status line while a download runs
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
@@ -787,7 +787,7 @@ def kit_css(mono: str) -> str:
         padding: 0 8px; font-size: {fs}; color: {PHOS_HI}; selection-background-color: {PINK};
     }}
     QLineEdit:focus {{ border-color: {PHOS_HI}; }}
-    QLineEdit#url {{ border-color: {PINK}; }}               /* the link field is pink (Tom) */
+    QLineEdit#url {{ border-color: {PINK}; }}               /* the link field is pink */
     QLineEdit#url:focus {{ border-color: #ff9ad4; }}
     QLineEdit[error="true"] {{ border-color: {PINK}; }}
     QComboBox {{
@@ -832,7 +832,7 @@ def kit_css(mono: str) -> str:
 
 
 class KitWindow(MainWindow):
-    """Tom's design. Same engine and queue as every other skin."""
+    """The Very Rare design. Same engine and queue as every other skin."""
 
     def _build_ui(self):
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
@@ -1112,7 +1112,7 @@ class KitWindow(MainWindow):
             return self._url_error("Already downloading that")
         self._clear_url_error()
         from .sound import play
-        play("download")                # Tom's disc sound (50% volume, fades out)
+        play("download")                # disc sound (50% volume, fades out)
         self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
         super()._add_job()
 

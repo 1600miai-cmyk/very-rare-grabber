@@ -473,7 +473,7 @@ class MainWindow(QMainWindow):
             self._reveal(path)
 
 
-CURSOR_HEIGHT = 34          # logical pixels (Tom: 30% smaller than 48)
+CURSOR_HEIGHT = 34          # logical pixels (30% smaller than 48)
 CURSOR_HOTSPOT = (3, 48)    # leaf tip, in cursor.png's own pixels
 
 

@@ -19,14 +19,14 @@ A small desktop app: paste a YouTube or X/Twitter link, pick a format and qualit
 
 ![screenshot](screenshot.png)
 
-It wears Tom's own design (from his design kit): a glossy turquoise round head with a blue CRT display
+It wears the Very Rare design: a glossy turquoise round head with a blue CRT display
 (light scanlines and glow) that holds every control, set in the Departure Mono bitmap font (OFL, bundled). There's no window frame or background, just the head on your desktop.
 
 - On launch nothing shows until everything is loaded; then the head pops in with a little bounce and its screen
   switches on like an old CRT. Closing it puffs up, bounces and shrinks away. While a download runs the screen says "miku is eating, wait a little" (with a little disc sound when it starts), then "COMPLETED !".
 - Drag it by the hair or the lower rim. The two top buttons minimize and close (closing during a download asks first).
-- The left side buttons open the **queue** (top: everything you've grabbed this session, double-click a finished
-  one to show the file) and **stats** (bottom: this session and all-time totals).
+- The left side buttons open **info** (top: version with a link to this page, download count and total size)
+  and **stats** (bottom: this session and all-time totals).
 - Paste, pick format and quality, press **Download** or Enter. Mistyped links show a pink message right in the
   display. While downloading you see the title, %, MB done / total and speed; the bar sweeps when the size is unknown.
 - While a download runs, its thumbnail shows dimmed inside the display behind the controls (a frame of the video

@@ -1,4 +1,4 @@
-"""Make kit/info.png: the queue button crop with its document icon swapped for Tom's logo.
+"""Make kit/info.png: the queue button crop with its document icon swapped for the Very Rare logo.
 
     python tools/make_info_icon.py
 The button face is rebuilt from the surrounding face pixels (normalized blur), then a black
@@ -30,8 +30,8 @@ def main():
             blur = ndimage.uniform_filter(out[..., c], 3)
             out[..., c] = np.where(icon, blur, a[..., c])
     img = Image.fromarray(out.clip(0, 255).astype(np.uint8), "RGBA")
-    # Tom's logo (molecule: hub + four balls on sticks), redrawn as clean vectors in the
-    # same black ink as the shell's other icons. Coordinates measured from his image.
+    # The Very Rare logo (molecule: hub + four balls on sticks), redrawn as clean vectors in the
+    # same black ink as the shell's other icons. Coordinates measured from the logo image.
     HUB, NODES = (224, 222, 52), [(224, 57, 37), (421, 153, 97), (59, 267, 41), (224, 422, 94)]
     STICK = 26
     x_min, x_max, y_min, y_max = 18, 518, 20, 516

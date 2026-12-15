@@ -1,4 +1,4 @@
-"""Y2K twin-tail head skin (default): the first design Tom picked.
+"""Y2K twin-tail head skin (default): the first design picked.
 
 A chibi head with teal chrome twin tails, spiky bangs and a stray top strand, pink-lit hair
 ties, a pearl chrome rim and a teal dot-matrix LCD face with pixel text. Original design
