@@ -27,6 +27,14 @@ import zipfile
 from . import __build__, __version__
 from .uninstall import APP_EXE, install_root, looks_like_install
 
+
+def child_env() -> dict:
+    """Environment for the restarted app: without the scale this copy worked out for itself."""
+    env = dict(os.environ)
+    for name in ("QT_SCALE_FACTOR", "VRG_SCALE_SET", "VRG_HANDOFF", "VRG_REOPEN_SETTINGS"):
+        env.pop(name, None)
+    return env
+
 # GitHub "owner/name" the app updates from. VRG_REPO overrides it (handy for testing).
 REPO = "1600miai-cmyk/very-rare-grabber"
 API = "https://api.github.com"
@@ -233,7 +241,7 @@ def _copy_source(src: str, dst: str):
 
 
 def _start(cmd: list[str], cwd: str):
-    kw = {"cwd": cwd, "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+    kw = {"cwd": cwd, "env": child_env(), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
           "stderr": subprocess.DEVNULL}
     if os.name == "nt":
         kw["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -261,7 +269,7 @@ def _schedule_setup(root: str, setup: str, pid: int) -> str:
             f'del "{setup}"\r\n'
             'del "%~f0"\r\n'
         )
-    subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(),
+    subprocess.Popen(["cmd", "/c", script], cwd=tempfile.gettempdir(), env=child_env(),
                      creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      close_fds=True)
@@ -305,7 +313,7 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
                 ":end\r\n"
                 'del "%~f0"\r\n'
             )
-        subprocess.Popen(["cmd", "/v:on", "/c", script], cwd=tempfile.gettempdir(),
+        subprocess.Popen(["cmd", "/v:on", "/c", script], cwd=tempfile.gettempdir(), env=child_env(),
                          creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          close_fds=True)
@@ -327,6 +335,6 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
             'rm -f "$0"\n'
         )
     os.chmod(script, 0o700)
-    subprocess.Popen(["/bin/sh", script], cwd=tempfile.gettempdir(), start_new_session=True,
+    subprocess.Popen(["/bin/sh", script], cwd=tempfile.gettempdir(), env=child_env(), start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return script
