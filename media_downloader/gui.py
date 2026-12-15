@@ -542,6 +542,28 @@ def ui_scale() -> float:
         return 1.0
 
 
+SIZES = (40, 50, 60, 70, 80, 90, 100)   # the size slider's notches, in % of the default size
+
+
+def app_size() -> int:
+    """The size picked in Settings (100 = the designed size, smaller only)."""
+    try:
+        v = int(QSettings("VeryRareGrabber", "VeryRareGrabber").value("ui/size", 100))
+    except (TypeError, ValueError):
+        v = 100
+    return min(SIZES, key=lambda n: abs(n - v))
+
+
+def relaunch_command() -> tuple[list[str], dict]:
+    """The command (and environment) that starts this app again, as it was started."""
+    env = dict(os.environ)
+    if env.pop("VRG_SCALE_SET", None):
+        env.pop("QT_SCALE_FACTOR", None)
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *sys.argv[1:]], env
+    return [sys.executable, "-m", "media_downloader", *sys.argv[1:]], env
+
+
 def main():
     from .elevation import drop_admin_or_continue
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
@@ -549,7 +571,8 @@ def main():
     # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
     if (not any(a in sys.argv for a in OTHER_SKINS) and "--big" not in sys.argv
             and "QT_SCALE_FACTOR" not in os.environ):
-        os.environ["QT_SCALE_FACTOR"] = str(KIT_SCALE)
+        os.environ["QT_SCALE_FACTOR"] = str(round(KIT_SCALE * app_size() / 100, 4))
+        os.environ["VRG_SCALE_SET"] = "1"   # ours: a relaunch recomputes it
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
