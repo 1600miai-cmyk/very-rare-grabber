@@ -1050,7 +1050,7 @@ class CRTOverlay(QWidget):
         # glow is redone on the next tick, so old text never glows under the new one
         def look(c):
             if isinstance(c, QLineEdit):
-                return c.text(), c.hasFocus()
+                return c.text(), c.hasFocus(), c.property("error"), c.cursorPosition()
             if isinstance(c, QComboBox):
                 return c.currentIndex(), c.underMouse(), c.hasFocus()
             if isinstance(c, QLabel):
