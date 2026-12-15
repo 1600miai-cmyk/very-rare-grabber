@@ -40,10 +40,26 @@ def ring(path: str):
     return [round(float(cx), 1), round(float(cy), 1), round(float(r) + 1.0, 1)]
 
 
+def clean(path: str, cx: float, cy: float, r: float):
+    """Black-face themes (OLED): inside the outline, anything dim becomes pure black, so
+    every button reads like the settings one (no dark patch behind a logo)."""
+    im = Image.open(path).convert("RGBA")
+    a = np.asarray(im).copy()
+    yy, xx = np.mgrid[:a.shape[0], :a.shape[1]]
+    inside = (xx - cx) ** 2 + (yy - cy) ** 2 < (r - 5) ** 2
+    dim = a[..., :3].max(axis=2) < 48
+    a[inside & dim, :3] = 0
+    Image.fromarray(a).save(path)
+
+
 if __name__ == "__main__":
     folder = sys.argv[1]
     out = {n: ring(os.path.join(folder, n + ".png")) for n in NAMES
            if os.path.exists(os.path.join(folder, n + ".png"))}
+    for n, (cx, cy, r) in out.items():
+        a = np.asarray(Image.open(os.path.join(folder, n + ".png")).convert("RGB")).astype(float)
+        if np.median(a) < 30:                       # a black face: clean it
+            clean(os.path.join(folder, n + ".png"), cx, cy, r)
     with open(os.path.join(folder, "rings.json"), "w") as f:
         json.dump(out, f)
     print(out)
