@@ -2070,17 +2070,40 @@ class CRTPowerOn(QWidget):
             if done:
                 done()
 
+    def _art(self, dpr: float) -> QPixmap:
+        """The shell, at this widget's offset: wiped out of every frame so the dark glass
+        and the flash stay inside the mouth, under the fringe and the rim."""
+        if getattr(self, "_shell", None) is None or self._shell.devicePixelRatio() != dpr:
+            side = round(SIZE * dpr)
+            self._shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
+                                                     Qt.SmoothTransformation)
+            self._shell.setDevicePixelRatio(dpr)
+        return self._shell
+
     def paintEvent(self, _ev):
         w, h = self.width(), self.height()
+        dpr = self.devicePixelRatioF()
+        frame = QPixmap(round(w * dpr), round(h * dpr))
+        frame.setDevicePixelRatio(dpr)
+        frame.fill(Qt.transparent)
+        p = QPainter(frame)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setClipPath(self._path)
+        self._paint_frame(p, w, h)
+        p.setClipping(False)
+        p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+        p.drawPixmap(-self.x(), -self.y(), self._art(dpr))
+        p.end()
+        p = QPainter(self)
+        p.drawPixmap(0, 0, frame)
+        p.end()
+
+    def _paint_frame(self, p: QPainter, w: int, h: int):
         t = self._t
         if self.reverse and t >= 0:
             t = 1.0 - t * 0.999         # the switch-on, played backwards
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setClipPath(self._path)
         if t < 0:
             p.fillRect(QRectF(0, 0, w, h), QColor(CRT_BG))
-            p.end()
             return
         # open area: 0-0.25 dot -> line across, 0.25-0.7 line -> full height
         if t < 0.25:
@@ -2097,7 +2120,26 @@ class CRTPowerOn(QWidget):
         c = QColor("#05eded" if OLED else "#bfe4ff")
         c.setAlpha(round(210 * flash))
         p.fillPath(hole, c)
-        p.end()
+        # soft edges: the picture fades into the dark glass instead of a hard-cut band
+        from PySide6.QtGui import QLinearGradient
+        top, bot, f = (h - oh) / 2, (h + oh) / 2, min(16.0, oh / 2)
+        dark, clear = QColor(CRT_BG), QColor(CRT_BG)
+        clear.setAlpha(0)
+        for y0, y1 in ((top, top + f), (bot, bot - f)):
+            g = QLinearGradient(0, y0, 0, y1)
+            g.setColorAt(0, dark)
+            g.setColorAt(1, clear)
+            p.fillRect(QRectF((w - ow) / 2, min(y0, y1), ow, f), g)
+        if oh < 40:     # the bright scan line glows a little into the glass around it
+            halo = QColor(c)
+            halo.setAlpha(round(70 * flash))
+            g = QLinearGradient(0, h / 2 - 14, 0, h / 2 + 14)
+            g.setColorAt(0, QColor(0, 0, 0, 0))
+            g.setColorAt(0.5, halo)
+            g.setColorAt(1, QColor(0, 0, 0, 0))
+            p.fillRect(QRectF((w - ow) / 2, h / 2 - 14, ow, 28), g)
+            line = QColor(255, 255, 255, round(230 * flash)) if not OLED else QColor(c)
+            p.fillRect(QRectF((w - ow) / 2, h / 2 - 1, ow, 2), line)
 
 
 def no_system_animation(w: QWidget) -> None:
