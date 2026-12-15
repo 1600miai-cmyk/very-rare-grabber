@@ -690,8 +690,10 @@ class KitCanvas(QWidget):
         self.update(SCREEN.boundingRect().toAlignedRect())
 
     def shape_mask(self) -> QRegion:
+        """Where the window has pixels: the shell plus the display it holds."""
         img = self._src.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).toImage()
-        return QRegion(QBitmap.fromImage(img.createAlphaMask(Qt.ThresholdAlphaDither)))
+        shell = QRegion(QBitmap.fromImage(img.createAlphaMask(Qt.ThresholdAlphaDither)))
+        return shell.united(QRegion(SCREEN.toFillPolygon().toPolygon()))
 
     def _render_static(self, dpr: float) -> QPixmap:
         """Shell + lit tube + title, painted once (every repaint after that is one blit)."""
