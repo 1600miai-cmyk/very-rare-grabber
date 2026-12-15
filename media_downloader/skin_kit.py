@@ -68,7 +68,7 @@ SCREEN_LAYOUT = {
     "title": (122, 201, 476, 31),
     "url": (122, 244, 378, 38), "paste": (506, 244, 92, 38),
     "format": (122, 288, 235, 38), "quality": (363, 288, 235, 38),
-    "saveLabel": (124, 332, 60, 36), "destination": (188, 332, 352, 36), "browse": (546, 332, 52, 36),
+    "saveLabel": (124, 332, 60, 36), "destination": (122, 332, 418, 36), "browse": (546, 332, 52, 36),
     "download": (122, 374, 476, 44),
     # status text sits inside the progress bar (Ready, COMPLETED !, errors); while a
     # download runs the bar is alone and just fills
@@ -76,16 +76,17 @@ SCREEN_LAYOUT = {
     "filename": (132, 429, 290, 24), "stat": (400, 429, 188, 24),
     "size": (124, 477, 200, 22), "percent": (328, 477, 100, 22), "speed": (400, 477, 196, 22),
     "cancel": (158, 466, 196, 36), "openFolder": (362, 466, 200, 36),
-    "update": (222, 506, 130, 22),
+    "update": (176, 504, 160, 26),          # centred under CANCEL
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (360, 506, 140, 22),
+    "uninstall": (382, 504, 160, 26),       # centred under OPEN FOLDER
 }
 PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
                                    # (tools/make_solid_font.py): the CRT overlay draws the scanlines
 FALLBACK_FONT = "Departure Mono"  # only for the few signs the VT220 set lacks (… ↓ →)
 FONT_PX = 21                       # terminal text (its dot grid is 20 per em)
-SMALL_PX, TINY_PX, BIG_PX = 18, 16, 23   # numbers; Update/Uninstall; DOWNLOAD
+SMALL_PX, TINY_PX, BIG_PX = 18, 16, 23   # numbers; small signs; DOWNLOAD
+LINK_PX = 20                       # Update / Uninstall
 # DEC "dot stretching": the VT100/VT220 lengthened every lit dot by one more along the
 # scanline (a row OR'd with itself shifted right), so thin strokes still lit the phosphor.
 # Qt's synthetic bold does exactly that: the glyph drawn again 1 px to the right.
@@ -1024,6 +1025,10 @@ class CRTOverlay(QWidget):
         if sig != getattr(self, "_sig", None):  # something appeared, moved or went away:
             self._sig = sig                     # look again now, never glow a stale picture
             self._bleed_at = 0.0
+            self._watch()
+        if getattr(self, "_dirty", False):      # some text or control repainted (a new value,
+            self._dirty = False                 # hover, typing): the glow follows next tick
+            self._bleed_at = 0.0
         if self.still:
             if self._bleed is not None or getattr(self, "_bloom", None) is not None:
                 self._bleed = self._bloom = None
@@ -1032,12 +1037,35 @@ class CRTOverlay(QWidget):
             self._bleed_at = now
             self._bleed = self._grab_bleed()
             self._flick = self._flicker(now - self._born)
-            self.update()               # the whole glass, a couple of times a second
+            self._pending = True        # what repaints under the glass until our own paint
+            self.update()               # is our doing, not a change of what's on screen               # the whole glass, a couple of times a second
             return
         # in between, only the strip the refresh band moves through
         from PySide6.QtCore import QRect
         y = self._band_y(now - self._born)
-        self.update(QRect(0, round(y - 70), self.width(), 150))
+        band = QRect(0, round(y - 70), self.width(), 150)
+        if band.intersects(self.rect()):
+            self._pending = True
+            self.update(band)
+
+    def _watch(self):
+        """Hear every repaint of what's on the display, so the bleed is never older than
+        one tick (it used to lag up to a second: the old text glowed under the new one)."""
+        parent = self.parentWidget()
+        seen = getattr(self, "_watched", None)
+        if seen is None:
+            seen = self._watched = set()
+        for w in parent.findChildren(QWidget):
+            if w is self or id(w) in seen or any(w is k or k.isAncestorOf(w) for k in self.skip):
+                continue
+            seen.add(id(w))
+            w.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if ev.type() == QEvent.Paint and not self._grabbing and not getattr(self, "_pending", False):
+            self._dirty = True
+        return False
 
     def _layout_sig(self):
         parent = self.parentWidget()
@@ -1240,6 +1268,7 @@ class CRTOverlay(QWidget):
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
+        self._pending = False
         if self._grabbing:              # being looked at for the bleed: show nothing
             return
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
@@ -1470,7 +1499,7 @@ def kit_css(mono: str) -> str:
     QLabel#stat {{ color: {dim}; }}
     QLabel#size, QLabel#speed {{ color: {dim}; font-size: {SMALL_PX}px; }}
     QLabel#percent {{ color: {hi}; font-size: {SMALL_PX}px; }}
-    QPushButton#uninstall {{ background: transparent; border: 0; color: {dim}; font-size: {TINY_PX}px; }}
+    QPushButton#uninstall {{ background: transparent; border: 0; color: {dim}; font-size: {LINK_PX}px; }}
     QPushButton#uninstall:hover {{ color: {hi}; }}
     QLabel[state="idle"], QLabel#stat[state="idle"] {{ color: {dim}; }}
     QLabel[state="error"], QLabel#stat[state="error"] {{ color: {hot}; }}
@@ -1590,8 +1619,18 @@ class KitWindow(MainWindow):
         # ---- destination
         self.save_label = place(QLabel("SAVE"), "saveLabel")
         self.save_label.setObjectName("saveLabel")
+        self.save_label.hide()          # SAVE now sits inside the box, like LINK
         self.out_edit = place(QLineEdit(), "destination")
         self.out_edit.setAccessibleName("Save to")
+        save = QLabel("SAVE", self.out_edit)
+        save.setObjectName("prefix")
+        save.setAttribute(Qt.WA_TransparentForMouseEvents)
+        save.ensurePolished()
+        sw = save.fontMetrics().horizontalAdvance("SAVE ")
+        save.setGeometry(9, 0, sw, rect("destination")[3])
+        save.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.out_edit.setTextMargins(sw + 2, 0, 0, 0)
+        self.save_prefix = save
         self.browse_btn = pix("browse", "...", "Choose folder", self._browse)
 
         # ---- status
