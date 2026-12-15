@@ -356,7 +356,7 @@ def test_kit_greets_after_update(monkeypatch):
     assert w.settings.value("update/from", "") == ""        # only once
     from media_downloader.updater import current_label
     w.settings.setValue("update/from", current_label())    # same version: update failed
-    assert not w.greet_after_update() and played == ["download"]
+    assert not w.greet_after_update() and played == ["download", "press"]   # press = its button
     _reset(w.settings)
     w.close()
 
