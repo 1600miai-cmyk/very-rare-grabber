@@ -16,7 +16,8 @@ BUTTONS = [((129, 521), 68), ((129, 657), 68)]   # the two round side buttons
 def trace(path: str, n: int = 240, grow: float = 1.5):
     a = np.asarray(Image.open(path).convert("RGBA")).astype(float)
     lum = a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11
-    dark = (a[..., 3] > 200) & (lum < 60)
+    # the mouth: dark opaque pixels, or (newer shells) the see-through hole and its soft inner shadow
+    dark = ((a[..., 3] > 200) & (lum < 60)) | (a[..., 3] < 250)
     yy, xx = np.mgrid[:dark.shape[0], :dark.shape[1]]
     for (bx, by), r in BUTTONS:
         dark &= (xx - bx) ** 2 + (yy - by) ** 2 > r * r

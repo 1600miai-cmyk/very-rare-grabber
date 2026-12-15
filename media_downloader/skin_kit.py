@@ -696,8 +696,11 @@ class KitCanvas(QWidget):
     def _render_static(self, dpr: float) -> QPixmap:
         """Shell + lit tube + title, painted once (every repaint after that is one blit)."""
         side = round(SIZE * dpr)
-        pm = self._src.scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        shell = self._src.scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        shell.setDevicePixelRatio(dpr)
+        pm = QPixmap(side, side)
         pm.setDevicePixelRatio(dpr)
+        pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         box = SCREEN.boundingRect()
@@ -708,6 +711,9 @@ class KitCanvas(QWidget):
         tube.setColorAt(1, QColor(CRT_BG))
         p.fillRect(box, tube)
         p.restore()
+        # the shell goes on top: its see-through mouth shows the tube, and its soft inner
+        # shadow falls over the tube's edge
+        p.drawPixmap(0, 0, shell)
         p.end()
         return pm
 
