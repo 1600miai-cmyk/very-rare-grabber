@@ -699,6 +699,7 @@ class KitCombo(QComboBox):
         p.end()
 
     def showPopup(self):
+        sound.play("click")
         QApplication.setEffectEnabled(Qt.UI_AnimateCombo, False)
         box = self.view().window()                 # the list's own top-level window
         if not getattr(self, "_kit_box", False):
