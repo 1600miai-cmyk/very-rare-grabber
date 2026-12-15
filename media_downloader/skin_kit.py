@@ -72,6 +72,21 @@ def load_pixel_font() -> str:
     return fams[0] if fams else "Monospace"
 
 
+TITLE_TEXT = "VERY RARE GRABBER"
+TITLE_PX = 22                      # Rare CRT (the artist's own title face): 13 px advance at 16 px
+# title phosphor + halo per theme, from the font pack (halo alpha as in its CSS)
+TITLE_COLOURS = {"Default": ("#baffed", (0x48, 0xff, 0xd6, 0x77)),
+                 "TETO": ("#ffeaf1", (0xff, 0x83, 0xac, 0x80)),
+                 "OLED": ("#05eded", (0x05, 0xed, 0xed, 0x66))}
+
+
+def load_title_font() -> str | None:
+    from PySide6.QtGui import QFontDatabase
+    fid = QFontDatabase.addApplicationFont(os.path.join(os.path.dirname(__file__), "fonts", "RareCRT.ttf"))
+    fams = QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
+    return fams[0] if fams else None
+
+
 def pixel_font(family: str, size: int = FONT_PX):
     from PySide6.QtGui import QFont
     from PySide6.QtGui import QGuiApplication
@@ -1028,19 +1043,66 @@ class KitCanvas(QWidget):
     def _paint_title(self, p: QPainter):
         if self.title_font is None:
             return
-        from PySide6.QtGui import QFont
-        f = QFont(self.title_font)
-        f.setLetterSpacing(QFont.AbsoluteSpacing, 6)
-        p.setFont(f)
-        p.setRenderHint(QPainter.Antialiasing, False)
+        dpr = self.devicePixelRatioF()
+        if getattr(self, "_title_pm", None) is None or self._title_pm.devicePixelRatio() != dpr:
+            self._title_pm = self._render_title(dpr)
         r = QRectF(*rect("title"))
-        glow = QColor(GLOW)
-        glow.setAlpha(90)
-        p.setPen(glow)
-        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-            p.drawText(r.translated(dx, dy), Qt.AlignCenter, "VERY RARE GRABBER")
-        p.setPen(QColor(PHOS_HI))
-        p.drawText(r, Qt.AlignCenter, "VERY RARE GRABBER")
+        pm = self._title_pm
+        p.drawPixmap(QPointF(r.center().x() - pm.width() / dpr / 2, r.center().y() - pm.height() / dpr / 2), pm)
+
+    def _render_title(self, dpr: float) -> QPixmap:
+        """The title in the artist's Rare CRT face: crisp pixel letters with a soft phosphor
+        glow and a wider halo, like the font pack's .glow style."""
+        from PySide6.QtGui import QFont, QFontMetricsF
+        family = load_title_font()
+        if family:
+            f = QFont(family)
+            f.setPixelSize(TITLE_PX)
+            f.setHintingPreference(QFont.PreferNoHinting)
+            f.setStyleStrategy(QFont.NoAntialias)
+            phosphor, halo = TITLE_COLOURS.get(THEME, TITLE_COLOURS["Default"])
+        else:                                   # fallback: the pixel face, as before
+            f = QFont(self.title_font)
+            f.setLetterSpacing(QFont.AbsoluteSpacing, 6)
+            phosphor, halo = PHOS_HI, (*QColor(GLOW).getRgb()[:3], 90)
+        fm = QFontMetricsF(f)
+        pad = 10
+        w, h = fm.horizontalAdvance(TITLE_TEXT) + 2 * pad, fm.height() + 2 * pad
+        W, H = round(w * dpr), round(h * dpr)
+
+        def layer(colour: QColor) -> QPixmap:
+            pm = QPixmap(W, H)
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.transparent)
+            q = QPainter(pm)
+            q.setFont(f)
+            q.setPen(colour)
+            q.drawText(QRectF(0, 0, w, h), Qt.AlignCenter, TITLE_TEXT)
+            q.end()
+            return pm
+
+        def blur(pm: QPixmap, k: int) -> QPixmap:
+            small = pm.scaled(max(1, W // k), max(1, H // k), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            out = small.scaled(W, H, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            out.setDevicePixelRatio(dpr)
+            return out
+
+        out = QPixmap(W, H)
+        out.setDevicePixelRatio(dpr)
+        out.fill(Qt.transparent)
+        q = QPainter(out)
+        q.setRenderHint(QPainter.SmoothPixmapTransform)
+        halo_c = QColor(halo[0], halo[1], halo[2])
+        q.setOpacity(halo[3] / 255)
+        wide = blur(layer(halo_c), 5)
+        q.drawPixmap(0, 0, wide)                # 0.18em halo
+        q.drawPixmap(0, 0, wide)
+        q.setOpacity(0.55)
+        q.drawPixmap(0, 0, blur(layer(QColor(phosphor)), 2))   # 0.06em glow
+        q.setOpacity(1.0)
+        q.drawPixmap(0, 0, layer(QColor(phosphor)))            # the crisp letters
+        q.end()
+        return out
 
     def paintEvent(self, ev):
         dpr = self.devicePixelRatioF()
