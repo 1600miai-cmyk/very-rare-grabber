@@ -314,3 +314,21 @@ def test_kit_info_button():
     assert "3" in seen["text"] and "2.5 MB" in seen["text"]
     w.settings.clear()
     w.close()
+
+
+def test_kit_greets_after_update(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    from media_downloader import sound
+    played = []
+    monkeypatch.setattr(sound, "play", lambda name: played.append(name))
+    w = _kit(app)
+    assert not w.greet_after_update()                       # normal start: nothing
+    w.settings.setValue("update/from", "v0.9.0 build 1")
+    assert w.greet_after_update() and played == ["download"]
+    assert w.name_label.text().startswith("UPDATED !")
+    assert w.settings.value("update/from", "") == ""        # only once
+    from media_downloader.updater import current_label
+    w.settings.setValue("update/from", current_label())    # same version: update failed
+    assert not w.greet_after_update() and played == ["download"]
+    w.settings.clear()
+    w.close()
