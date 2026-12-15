@@ -2793,7 +2793,10 @@ def launch(app, make_window):
         win.setWindowOpacity(0.0)
         win.show()
         win._hello = Hello(win, arrived, shot)   # grows in with a soft spring
-        sound.play("start")                      # the app's own opening sound
+        # the opening sound: only on a real start (not a size/theme relaunch, which skips
+        # Hello, and not right after an update, which greets with its own sound)
+        if not win.settings.value("update/from", ""):
+            sound.play("start")
 
         def never_stuck():                         # whatever happens, the window ends up visible
             if win.windowOpacity() < 1.0 and not win.isMinimized() and win._swoop is None:
