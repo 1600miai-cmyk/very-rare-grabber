@@ -805,9 +805,7 @@ class KitPopup(QDialog):
             if isinstance(b, HoverGrow) and b._base is not None:
                 b._hover_to(0.0)
                 b._press_to(0.0)
-        self._dimmer = Dimmer(canvas)
-        self._dimmer.raise_()
-        self._dimmer.show()
+        # (no dimmed backdrop any more: Tom found it too buggy)
 
     def _undim(self):
         d = getattr(self, "_dimmer", None)
