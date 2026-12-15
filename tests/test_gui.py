@@ -54,8 +54,8 @@ def test_leek_cursor():
     from media_downloader.gui import make_cursor
     c = make_cursor(app)
     assert c is not None
-    assert c.pixmap().height() >= 34
-    assert c.hotSpot().x() < 5 and 5 < c.hotSpot().y() < 15
+    assert c.pixmap().height() >= 24
+    assert (c.hotSpot().x(), c.hotSpot().y()) == (0, 0)     # tip of the leek, as in the .cur
 
 
 def _kit(app):

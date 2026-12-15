@@ -94,7 +94,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           PYTHONUTF8: "1"
           PYTHONIOENCODING: utf-8
-      - name: Real YouTube / X downloads (report)
+      - name: Real YouTube / X / Instagram downloads (report)
         if: runner.os == 'Windows'
         continue-on-error: true
         env:

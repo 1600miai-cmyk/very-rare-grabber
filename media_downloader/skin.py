@@ -579,7 +579,7 @@ class SkinnedWindow(MainWindow):
         place(_row(title, None, mini, close), L["titlebar"])
 
         self.url_edit = QLineEdit()
-        self.url_edit.setPlaceholderText("paste a youtube / x link ♥")
+        self.url_edit.setPlaceholderText("paste a youtube / x / insta link ♥")
         self.url_edit.returnPressed.connect(self._add_job)
         paste = QPushButton("paste")
         paste.clicked.connect(self._paste)

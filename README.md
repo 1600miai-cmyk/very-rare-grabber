@@ -15,7 +15,7 @@
 
 Later, the **Update** button in the app gets new versions by itself.
 
-A small desktop app: paste a YouTube or X/Twitter link, pick a format and quality, and click **Download**.
+A small desktop app: paste a YouTube, X/Twitter or Instagram link (reels and videos), pick a format and quality, and click **Download**.
 
 ![screenshot](screenshot.png)
 
@@ -142,5 +142,5 @@ Pixel fonts: [VT323](https://fonts.google.com/specimen/VT323) and
 
 This is for downloading content you have the right to save, such as your own uploads, Creative Commons or
 public-domain material, or media the owner lets you download. YouTube's Terms of Service do not allow downloading
-except where YouTube provides a download button or link, and X's terms restrict scraping and redistribution. You
+except where YouTube provides a download button or link, and X's and Instagram's terms restrict scraping and redistribution. You
 are responsible for how you use it. Don't use it to redistribute copyrighted content.

@@ -1,4 +1,4 @@
-"""Real downloads from YouTube and X with every format (run by the workflow on Windows,
+"""Real downloads from YouTube, X and Instagram with every format (run by the workflow on Windows,
 with the slim ffmpeg on PATH). Prints a table; exit code 1 if any download failed.
 
 Sites sometimes refuse cloud machines ("confirm you're not a bot"), so the workflow
@@ -16,10 +16,12 @@ from media_downloader.core import Downloader, Job, find_deno, find_ffmpeg  # noq
 
 YOUTUBE = "https://www.youtube.com/watch?v=jNQXAC9IVRw"        # "Me at the zoo", 19 s
 X_POST = "https://x.com/NASA/status/1834246702534168871"         # public NASA video post
+INSTAGRAM = "https://www.instagram.com/p/aye83DjauH/"              # public video (yt-dlp's own test link)
 
 CASES = [(YOUTUBE, "mp4", "1080p"), (YOUTUBE, "webm", "720p"), (YOUTUBE, "mp3", "192 kbps"),
          (YOUTUBE, "m4a", "256 kbps"), (YOUTUBE, "wav", "Lossless (16-bit PCM)"), (YOUTUBE, "gif", "320 px"),
-         (X_POST, "mp4", "720p"), (X_POST, "mp3", "192 kbps"), (X_POST, "webm", "480p")]
+         (X_POST, "mp4", "720p"), (X_POST, "mp3", "192 kbps"), (X_POST, "webm", "480p"),
+         (INSTAGRAM, "mp4", "720p"), (INSTAGRAM, "mp3", "192 kbps")]
 
 
 def main(out: str):
