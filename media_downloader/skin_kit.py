@@ -61,21 +61,21 @@ SCREEN_LAYOUT = {
     "secretVolume": (162, 208, 124, 26),
     "uninstall": (360, 510, 140, 22),
 }
-PIXEL_FONT = "Glass TTY VT220"    # VT220 terminal face (public domain); round glass dots, kept anti-aliased
+PIXEL_FONT = "Glass TTY Solid"    # Glass TTY VT220 (public domain) with its scan gaps filled
+                                   # (tools/make_solid_font.py): the CRT overlay draws the scanlines
 FALLBACK_FONT = "Departure Mono"  # only for the few signs the VT220 set lacks (… ↓ →)
 FONT_PX = 26                       # its dot grid is 20 per em: cap height ~17 px, 13 px advance
 # DEC "dot stretching": the VT100/VT220 lengthened every lit dot by one more along the
 # scanline (a row OR'd with itself shifted right), so thin strokes still lit the phosphor.
 # Qt's synthetic bold does exactly that: the glyph drawn again 1 px to the right.
 DOT_STRETCH = True
-SCAN_FILL = FONT_PX / 20 / 2       # half a font row: dark-on-light labels drawn twice this far apart
 
 
 def load_pixel_font() -> str:
     from PySide6.QtGui import QFont, QFontDatabase
     here = os.path.join(os.path.dirname(__file__), "fonts")
     fams = []
-    for name in ("GlassTTY-VT220.ttf", "DepartureMono-Regular.ttf"):
+    for name in ("GlassTTY-Solid.ttf", "DepartureMono-Regular.ttf"):
         fid = QFontDatabase.addApplicationFont(os.path.join(here, name))
         fams.append((QFontDatabase.applicationFontFamilies(fid) or [None])[0] if fid >= 0 else None)
     main, spare = fams
@@ -486,8 +486,7 @@ class PixelButton(HoverGrow, QAbstractButton):
             p.setRenderHint(QPainter.Antialiasing, False)
             p.setFont(self.font())
             p.setPen(ink)
-            for dy in (0.0, SCAN_FILL):        # fill the face's scan gaps: solid dark ink
-                p.drawText(QRectF(self.rect()).adjusted(0, 1 + dy, 0, 1 + dy), Qt.AlignCenter, self.text())
+            p.drawText(self.rect().adjusted(0, 1, 0, 1), Qt.AlignCenter, self.text())
         if self.hasFocus() and self.focusReason_keyboard:      # only when reached with Tab
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(255, 255, 255, 120), 1))
@@ -667,20 +666,6 @@ class KitCombo(QComboBox):
                 w.setAutoFillBackground(True)
             no_system_animation(box)
         super().showPopup()
-
-    def paintEvent(self, _ev):
-        """The label is drawn twice, half a font row apart: the VT220 face's own scan gaps
-        fill in, so dark text on a light pill reads as solid as a lit phosphor line."""
-        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter
-        p = QStylePainter(self)
-        opt = QStyleOptionComboBox()
-        self.initStyleOption(opt)
-        p.drawComplexControl(QStyle.CC_ComboBox, opt)
-        for dy in (0.0, SCAN_FILL):
-            p.save()
-            p.translate(0, dy)
-            p.drawControl(QStyle.CE_ComboBoxLabel, opt)
-            p.restore()
 
 
 class KitPopup(QDialog):
