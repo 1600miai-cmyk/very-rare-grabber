@@ -61,7 +61,7 @@ jobs:
       - name: Install deps
         shell: bash
         run: |
-          python -m pip install -r requirements.txt pytest
+          python -m pip install -r requirements.txt pytest pytest-instafail
           # PyInstaller with its launcher compiled here from source instead of the prebuilt
           # one that many other programs share: far fewer antivirus false alarms
           PYINSTALLER_COMPILE_BOOTLOADER=1 python -m pip install --no-binary pyinstaller "pyinstaller>=6.10"
@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          python -X faulthandler -m pytest -v -rfE --tb=short --junitxml=report.xml -p no:cacheprovider -o faulthandler_timeout=120
+          python -X faulthandler -m pytest -v --instafail -rfE --tb=short --junitxml=report.xml -p no:cacheprovider -o faulthandler_timeout=120
           c=$?
           if [ $c -ne 0 ]; then python -c "
           import xml.etree.ElementTree as E
