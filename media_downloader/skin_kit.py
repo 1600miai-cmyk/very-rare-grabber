@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .core import BROWSERS, FORMATS, GIF_FPS
 from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow
 from .skin import load_fonts
+from . import sound
 
 KIT = os.path.join(os.path.dirname(__file__), "kit")
 ART = 1254                      # the kit is drawn on a 1254 x 1254 square
@@ -1119,8 +1120,7 @@ class KitWindow(MainWindow):
         if any(u in active for u in urls):
             return self._url_error("Already downloading that")
         self._clear_url_error()
-        from .sound import play
-        play("download")                # disc sound (50% volume, fades out)
+        sound.play("download")                # disc sound (50% volume, fades out)
         self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
         super()._add_job()
 
@@ -1414,6 +1414,10 @@ class KitWindow(MainWindow):
                 self.download_btn.setEnabled(True)
                 self.bar.setValue(0)
                 return self._set_status(str(err), state="error")
+            # remember what we're updating from: the new version greets the user on its
+            # first start (disc sound + "UPDATED !")
+            self.settings.setValue("update/from", updater.current_label())
+            self.settings.sync()
             try:
                 updater.apply(new_root)
             except Exception as e:  # noqa: BLE001
@@ -1478,6 +1482,20 @@ class KitWindow(MainWindow):
         d.resize(380, 210)
         d.move(self.geometry().center() - d.rect().center())
         d.exec()
+
+    def greet_after_update(self) -> bool:
+        """First start after an in-app update: the disc sound and a green "UPDATED !"."""
+        from .updater import current_label
+        before = self.settings.value("update/from", "")
+        if not before:
+            return False
+        self.settings.remove("update/from")
+        self.settings.sync()
+        if before == current_label():          # the update didn't take: stay quiet
+            return False
+        sound.play("download")
+        self._set_status(f"UPDATED ! {current_label()}", state="done")
+        return True
 
     REPO_URL = "https://github.com/1600miai-cmyk/very-rare-grabber"
 
@@ -1742,6 +1760,7 @@ def launch(app, make_window):
     def arrived():
         win.show()                  # the real window takes the snapshot's place...
         power.start()               # ...and its screen switches on
+        win.greet_after_update()
 
     from PySide6.QtGui import QGuiApplication
     if QGuiApplication.platformName() == "offscreen":
