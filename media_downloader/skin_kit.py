@@ -1766,22 +1766,29 @@ class KitWindow(MainWindow):
     # ---- minimize: glide down and fade, like a normal app window ---------------
     _swoop = None
 
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not getattr(self, "_quiet_window", False):
+            self._quiet_window = True
+            no_system_animation(self)     # no Windows fade on show/hide/minimize: ours plays
+
     def _minimize(self):
         if QApplication.platformName() == "offscreen" or self._swoop is not None:
             self.showMinimized()
             return
         shot = self.grab()
-        self.setWindowOpacity(0.0)
 
         def gone():
             self._swoop = None
             self.showMinimized()          # stays see-through until it is restored
-        self._swoop = Swoop(self, shot, False, gone)
+        # the real window goes see-through only once the snapshot is on screen over it
+        self._swoop = Swoop(self, shot, False, gone, on_reveal=lambda: self.setWindowOpacity(0.0))
 
     def changeEvent(self, ev):
         super().changeEvent(ev)
         if (ev.type() == ev.Type.WindowStateChange and not self.isMinimized()
-                and self.windowOpacity() < 1.0 and self._swoop is None):
+                and self.windowOpacity() < 1.0 and self._swoop is None
+                and not getattr(self, "_booting", False)):
             QTimer.singleShot(0, self._restore_swoop)
 
     def _restore_swoop(self):
@@ -1920,6 +1927,22 @@ class CRTPowerOn(QWidget):
         p.end()
 
 
+def no_system_animation(w: QWidget) -> None:
+    """Windows plays its own fade/zoom when a window shows, hides or minimizes, and a
+    see-through window can flash white in it: turn that off, our own motion replaces it."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        on = ctypes.c_int(1)
+        # DWMWA_TRANSITIONS_FORCEDISABLED = 3
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(int(w.winId()), 3, ctypes.byref(on),
+                                                   ctypes.sizeof(on))
+    except Exception:
+        pass
+
+
 def ease_out_back(t: float, c: float = 1.1) -> float:
     """0 -> 1, overshooting a touch before settling: a soft spring, no wobble."""
     u = t - 1
@@ -1939,15 +1962,20 @@ class Motion(QWidget):
     DURATION = 0.3
     EXTRA = (0, 0, 0, 0)        # room around the window the motion needs (l, t, r, b)
 
-    def __init__(self, win: QWidget, done, shot: QPixmap | None = None, hide_win: bool = False):
+    def __init__(self, win: QWidget, done, shot: QPixmap | None = None, hide_win: bool = False,
+                 on_reveal=None):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint
                          | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_NoSystemBackground)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self._shot = shot if shot is not None else win.grab()
         self._done = done
         self._win = win
+        self._hide_win = hide_win
+        self._on_reveal = on_reveal
+        self._shown = False
         l, t, r, b = self.EXTRA
         self.setGeometry(win.geometry().adjusted(-l, -t, r, b))
         self._origin = QPointF(l, t)
@@ -1956,10 +1984,20 @@ class Motion(QWidget):
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._step)
+        # shown fully see-through: nothing (no white first frame) is visible until the first
+        # frame of the snapshot is painted, then it appears and the real window steps aside
+        self.setWindowOpacity(0.0)
+        no_system_animation(self)
         self.show()
-        if hide_win:
-            win.hide()
         self._timer.start(5)
+
+    def _reveal(self):
+        self._shown = True
+        self.setWindowOpacity(1.0)
+        if self._hide_win:
+            self._win.hide()
+        if self._on_reveal:
+            self._on_reveal()
 
     def state(self, t: float) -> tuple[float, float]:
         """(scale, drop in px) at time t in 0..1."""
@@ -1969,6 +2007,8 @@ class Motion(QWidget):
         import time
         if self._clock is None:
             return
+        if not self._shown:
+            self._reveal()
         self._t = min(1.0, (time.monotonic() - self._clock) / self.DURATION)
         self.repaint()
         if self._t >= 1.0:
@@ -1977,6 +2017,7 @@ class Motion(QWidget):
             QTimer.singleShot(20, self._finish)
 
     def _finish(self):
+        self.setWindowOpacity(0.0)      # gone without a system fade
         self.hide()
         self.deleteLater()
 
@@ -2018,6 +2059,9 @@ class Hello(Goodbye):
 
     DURATION = 0.42
 
+    def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
+        Motion.__init__(self, win, done, shot)
+
     @staticmethod
     def scale_at(t: float) -> float:
         return ease_out_back(t, 1.0)
@@ -2031,9 +2075,9 @@ class Swoop(Motion):
     DROP = 160        # px it travels down
     EXTRA = (0, 0, 0, DROP)
 
-    def __init__(self, win: QWidget, shot: QPixmap, back: bool, done):
+    def __init__(self, win: QWidget, shot: QPixmap, back: bool, done, on_reveal=None):
         self._back = back
-        super().__init__(win, done, shot)
+        super().__init__(win, done, shot, on_reveal=on_reveal)
 
     @classmethod
     def state_at(cls, t: float, back: bool) -> tuple[float, float]:
@@ -2095,7 +2139,9 @@ def launch(app, make_window):
     reopen = os.environ.pop("VRG_REOPEN_SETTINGS", "")
 
     def arrived():
-        win.show()                  # the real window takes the snapshot's place...
+        win.setWindowOpacity(1.0)   # the real window (already painted) takes the snapshot's place...
+        win.show()
+        win._booting = False
         power.start()               # ...and its screen switches on
         if handoff:
             win.settings.setValue("ui/handoff", handoff)   # the old copy can go now
@@ -2109,5 +2155,15 @@ def launch(app, make_window):
     if QGuiApplication.platformName() == "offscreen" or handoff:
         arrived()                   # a resize restart shows at once, no pop-in
     else:
-        win._hello = Hello(win, arrived, shot)   # pops in with a little bounce
+        # the window is put on screen fully see-through first, so its first (possibly blank)
+        # frame is never seen; the opening motion plays over it, then it turns visible
+        win._booting = True
+        win.setWindowOpacity(0.0)
+        win.show()
+        win._hello = Hello(win, arrived, shot)   # grows in with a soft spring
+
+        def never_stuck():                         # whatever happens, the window ends up visible
+            if win.windowOpacity() < 1.0 and not win.isMinimized() and win._swoop is None:
+                arrived()
+        QTimer.singleShot(3000, never_stuck)
     return win
