@@ -92,6 +92,10 @@ def test_kit_running_then_done(server, tmp_path, monkeypatch):
     played = []
     monkeypatch.setattr(sound, "play", lambda name: played.append(name))
     w = _kit(app)
+    bumps = []
+    real_bump = w._bump_stats
+    w._bump_stats = lambda n: (bumps.append(n), real_bump(n))
+    w._test_bumps = bumps
     w.out_edit.setText(str(tmp_path))
     w.url_edit.setText(server)
     try:
@@ -115,7 +119,10 @@ def _kit_running_then_done(app, w, server, played):
     assert w.name_label.property("state") == "done"
     assert w.percent_label.text() == "" and w.size_label.text() == ""
     assert w.bar.value() == 100
-    assert int(w.settings.value("stats/count", 0)) == 1
+    from PySide6.QtCore import QSettings
+    fresh = QSettings("VeryRareGrabber", "VeryRareGrabber").value("stats/count", 0)
+    assert int(w.settings.value("stats/count", 0)) == 1, (w._test_bumps, fresh, w.settings.allKeys(),
+                                                          w.settings.status())
     assert played == ["download", "complete"]     # disc on start, chime when it's done
     assert os.path.isfile(os.path.join(sound.HERE, "complete.wav"))
 
