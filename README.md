@@ -26,7 +26,7 @@ It wears the Very Rare design: a glossy turquoise round head with a blue CRT dis
   switches on like an old CRT. Closing it puffs up, bounces and shrinks away. While a download runs the screen says "miku is eating, wait a little" (with a little disc sound when it starts), then "COMPLETED !".
 - Drag it by the hair or the lower rim. The two top buttons minimize and close (closing during a download asks first).
 - The left side buttons open **info** (top: version with a link to this page, download count and total size)
-  and **settings** (bottom: app size from 100% down to 70% with APPLY, and the theme).
+  and **settings** (bottom: app size from 100% down to 70% with APPLY, and the theme: Default, TETO, OLED or EMO).
 - Paste, pick format and quality, press **Download** or Enter. Mistyped links show a pink message right in the
   display. While downloading you see the title, %, MB done / total and speed; the bar sweeps when the size is unknown.
 - While a download runs, its thumbnail shows dimmed inside the display behind the controls (a frame of the video
@@ -108,8 +108,8 @@ downloads it, swaps it in and restarts the app. Your downloads and settings are 
 
 The repo must be **public** (the app checks without logging in).
 
-**Publishing a new version:** change the number in `media_downloader/__init__.py` (e.g. `"1.0.1"`) and push
-to `main`. GitHub Actions tests and builds Windows, macOS and Linux, then creates the release `v1.0.1` with the
+**Publishing a new version:** change the number in `media_downloader/__init__.py` (e.g. `"2.0.1"`) and push
+to `main`. GitHub Actions tests and builds Windows, macOS and Linux, then creates the release `v2.0.1` with the
 three zips; every installed app then sees it on **Update**.
 
 ## Troubleshooting

@@ -98,8 +98,9 @@ def rect(name: str) -> tuple[int, int, int, int]:
 
 # ---- themes: each is a folder with its own shell drawing, round buttons and mouth outline
 # (made by tools/make_theme.py); everything else (screen widgets, fonts) is shared.
-THEME_DIRS = {"Default": KIT, "TETO": os.path.join(KIT, "teto")}
-THEME_NAMES = {"Default": "miku", "TETO": "teto"}
+THEME_DIRS = {"Default": KIT, "TETO": os.path.join(KIT, "teto"), "OLED": os.path.join(KIT, "oled"),
+              "EMO": os.path.join(KIT, "emo")}
+THEME_NAMES = {"Default": "miku", "TETO": "teto", "OLED": "miku", "EMO": "miku"}
 THEME = "Default"
 ART_DIR = KIT
 
@@ -1234,6 +1235,7 @@ class KitWindow(MainWindow):
                 nbytes = 0
             self._bump_stats(nbytes)
             self._set_status(DONE, state="done", tip=info)
+            sound.play("complete")          # finished chime (50% volume)
         elif info == "Cancelled":
             self.bar.setValue(0)
             self._set_status("Cancelled", state="idle")

@@ -301,7 +301,11 @@ class MainWindow(QMainWindow):
         if self.worker.current:
             self.worker.current.cancel()
         self.thread.quit()
-        self.thread.wait(3000)
+        if not self.thread.wait(3000):
+            # a network call can't be interrupted: the thread object must outlive the window,
+            # or Qt aborts the whole app ("QThread: Destroyed while thread is still running")
+            self.thread.setParent(None)
+            LINGERING.append((self.thread, self.worker))
         super().closeEvent(ev)
 
     # ------------------------------------------------------------ helpers --
@@ -572,6 +576,19 @@ def set_kit_scale(argv) -> None:
         os.environ["VRG_SCALE_SET"] = "1"   # ours: a relaunch recomputes it
 
 
+LINGERING: list = []   # worker threads still finishing a network call after their window closed
+
+
+def exit_code(code: int) -> None:
+    """Leave the app. If a worker is still stuck in a network call, end the process at once
+    instead of letting Python's shutdown destroy the running thread (which aborts)."""
+    if any(t.isRunning() for t, _w in LINGERING):
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    sys.exit(code)
+
+
 def main():
     from .elevation import drop_admin_or_continue
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
@@ -618,7 +635,7 @@ def main():
         w.show()
     if os.environ.get("VRG_SELFTEST"):  # CI: check the packaged app, then quit
         QTimer.singleShot(1500, lambda: _selftest(w, os.environ["VRG_SELFTEST"]))
-    sys.exit(app.exec())
+    exit_code(app.exec())
 
 
 def _selftest(win, out_path: str):
