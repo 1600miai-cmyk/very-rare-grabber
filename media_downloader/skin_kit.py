@@ -2447,9 +2447,11 @@ class CRTPowerOn(QWidget):
         veil = QColor(CRT_BG)
         veil.setAlpha(round(170 * (1 - rise)))
         p.fillPath(hole, veil)
-        flash = 1 - ease_soft(t / 0.7)  # phosphor flash: a large area, so soft (never expo)
-        c = QColor("#05eded" if OLED else "#bfe4ff")
-        c.setAlpha(round(210 * flash))
+        # phosphor flash: only the thin line glows; once it opens there is no bright wash
+        # over the picture (a large light area read as a white artifact)
+        flash = 1 - ease_soft(min(1.0, t / 0.4))
+        c = QColor(PHOS)
+        c.setAlpha(round(60 * flash) if oh > 40 else round(200 * flash))
         p.fillPath(hole, c)
         # soft edges: the picture fades into the dark glass instead of a hard-cut band
         from PySide6.QtGui import QLinearGradient
@@ -2469,7 +2471,8 @@ class CRTPowerOn(QWidget):
             g.setColorAt(0.5, halo)
             g.setColorAt(1, QColor(0, 0, 0, 0))
             p.fillRect(QRectF((w - ow) / 2, h / 2 - 14, ow, 28), g)
-            line = QColor(255, 255, 255, round(230 * flash)) if not OLED else QColor(c)
+            line = QColor(PHOS_HI if not OLED else PHOS)
+            line.setAlpha(round(230 * flash))
             p.fillRect(QRectF((w - ow) / 2, h / 2 - 1, ow, 2), line)
 
 
