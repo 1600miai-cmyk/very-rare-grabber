@@ -12,6 +12,7 @@ Your downloads and settings are never touched.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -75,6 +76,9 @@ def _context():
 
 
 def _get(url: str, accept: str = "application/vnd.github+json", timeout: float = 20):
+    # only HTTPS (plain http just for the local test server): no file:// or other schemes
+    if not (url.startswith("https://") or url.startswith("http://127.0.0.1:")):
+        raise UpdateError("Refusing a non-HTTPS update link")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
     return urllib.request.urlopen(req, timeout=timeout, context=_context())
 
@@ -135,10 +139,13 @@ def check(current: str = __version__, build: int | None = None) -> dict | None:
         if not asset:
             raise UpdateError(f"Version {tag} has no {platform_tag()} build yet")
         url, size = asset["browser_download_url"], asset.get("size", 0)
+        digest = str(asset.get("digest") or "")
+        sha256 = digest[7:].lower() if digest.startswith("sha256:") else ""
     else:
-        url, size = rel.get("zipball_url"), 0
+        url, size, sha256 = rel.get("zipball_url"), 0, ""
     version = tag.lstrip("v")
     return {"version": version, "tag": tag, "url": url, "size": size, "build": remote_build, "kind": kind,
+            "sha256": sha256,
             "label": current_label(version, remote_build),
             "notes": (rel.get("body") or "").strip()}
 
@@ -160,12 +167,19 @@ def download(info: dict, progress=lambda done, total: None) -> str:
                 open(zpath, "wb") as f:
             total = int(r.headers.get("Content-Length") or info.get("size") or 0)
             done = 0
+            h = hashlib.sha256()
             while chunk := r.read(256 * 1024):
                 f.write(chunk)
+                h.update(chunk)
                 done += len(chunk)
                 progress(done, total)
     except OSError as e:
         raise UpdateError(f"Download failed: {e}") from None
+    # GitHub publishes each file's SHA-256: a damaged or swapped download is never run
+    want = info.get("sha256")
+    if want and h.hexdigest() != want:
+        shutil.rmtree(work, ignore_errors=True)
+        raise UpdateError("The update file is damaged, try again")
     if setup:
         return zpath
     out = os.path.join(work, "new")

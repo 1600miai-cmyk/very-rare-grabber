@@ -99,6 +99,11 @@ if sys.platform == "win32":
 PyInstaller.__main__.run(args)
 
 
+def _read(path: str) -> bytes:
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def trim_qt(bundle: str):
     """Delete Qt files the app never loads: software OpenGL (20 MB), Qt's own translations,
     the Direct2D window backend, and plugins for touch input, SVG, TIFF, TLS and network
@@ -129,7 +134,7 @@ def trim_qt(bundle: str):
         if not victims:
             continue
         key = unused.encode()
-        used = any(key in open(p, "rb").read() for p in libs if p not in victims)
+        used = any(key in _read(p) for p in libs if p not in victims)
         if not used:
             for p in victims:
                 removed += os.path.getsize(p)
