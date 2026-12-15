@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .core import BROWSERS, FORMATS, GIF_FPS
 from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow
 from . import sound
+from .motion import Spring, expo as ease_expo, preset_curve, release, soft as ease_soft  # D3 Motion
 
 KIT = os.path.join(os.path.dirname(__file__), "kit")
 ART = 1254                      # the kit is drawn on a 1254 x 1254 square
@@ -205,37 +206,69 @@ class HoverGrow:
     soft shine; it eases back on leave. Pure geometry + paint, no graphics effects."""
 
     GROW = 0.06          # +6% at full hover
-    MS = 170
+    PRESS = 0.045        # -4.5% while held down
 
     def _hover_init(self):
-        from PySide6.QtCore import QEasingCurve, QVariantAnimation
         self._base = None
-        self._amt = 0.0
-        self._anim = QVariantAnimation(self)
-        self._anim.setDuration(self.MS)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._anim.valueChanged.connect(self._hover_step)
+        self._amt = 0.0                         # hover amount, 0..1 (drives the shine)
+        self._hover = Spring(0.0, "settle")     # D3 Motion springs: settle in, fade out
+        self._press = Spring(0.0, "follow")     # follows the finger, no lag
+        self._clock = None
+        self._spring_timer = QTimer(self)
+        self._spring_timer.setTimerType(Qt.PreciseTimer)
+        self._spring_timer.setInterval(8)       # ~120 fps steps; idle once settled
+        self._spring_timer.timeout.connect(self._spring_step)
 
-    def _hover_to(self, target: float):
+    def _kick(self):
+        import time
         if self._base is None:
             self._base = QRectF(self.geometry())
-        self._anim.stop()
-        self._anim.setStartValue(float(self._amt))
-        self._anim.setEndValue(float(target))
-        self._anim.start()
+        if not self._spring_timer.isActive():
+            self._clock = time.monotonic()
+            self._spring_timer.start()
+
+    def _hover_to(self, target: float):
+        self._hover.to(target, "settle" if target > 0 else "fade")
+        self._kick()
         if target > 0:
             self.raise_()
             win = self.window()
             if hasattr(win, "keep_cards_on_top"):
                 win.keep_cards_on_top()         # a card on the display stays above everything
 
-    def _hover_step(self, v):
-        self._amt = float(v)
+    def _press_to(self, target: float):
+        self._press.to(target, "follow" if target > 0 else "settle")
+        self._kick()
+
+    def _spring_step(self):
+        import time
+        now = time.monotonic()
+        dt, self._clock = now - (self._clock or now), now
+        h = self._hover.step(dt)
+        pr = self._press.step(dt)
+        if self._hover.settled() and self._press.settled():
+            self._spring_timer.stop()
+            self._hover.snap(self._hover.target)
+            self._press.snap(self._press.target)
+            h, pr = self._hover.x, self._press.x
+        self._hover_step(h, pr)
+
+    def _hover_step(self, v, press: float = 0.0):
+        self._amt = max(0.0, min(1.0, float(v)))
         b = self._base
-        k = 1 + self.GROW * self._amt
+        k = 1 + self.GROW * float(v) - self.PRESS * press
         w, h = b.width() * k, b.height() * k
         self.setGeometry(QRectF(b.center().x() - w / 2, b.center().y() - h / 2, w, h).toRect())
         self.update()
+
+    def mousePressEvent(self, ev):
+        if self.isEnabled():
+            self._press_to(1.0)
+        super().mousePressEvent(ev)
+
+    def mouseReleaseEvent(self, ev):
+        self._press_to(0.0)
+        super().mouseReleaseEvent(ev)
 
     def enterEvent(self, ev):
         if self.isEnabled():
@@ -393,10 +426,14 @@ class PixelButton(HoverGrow, QAbstractButton):
         self.pinkable = False       # the Download button: pink on hover/press, held while busy
         self._pink = 0.0
         self._held = False
-        from PySide6.QtCore import QEasingCurve, QVariantAnimation
-        self._fade = QVariantAnimation(self)
-        self._fade.setEasingCurve(QEasingCurve.InOutSine)
-        self._fade.valueChanged.connect(self._set_pink)
+        from PySide6.QtCore import QVariantAnimation
+        self._fade = QVariantAnimation(self)    # a linear clock; the curve is applied below
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade_from = self._fade_to = 0.0
+        # colour mixes on the D3 Motion 'soft' curve: critically damped, no flash
+        self._fade.valueChanged.connect(
+            lambda p: self._set_pink(self._fade_from + (self._fade_to - self._fade_from) * ease_soft(float(p))))
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
@@ -487,8 +524,7 @@ class PixelButton(HoverGrow, QAbstractButton):
         if ms <= 0:
             return self._set_pink(target)
         self._fade.setDuration(ms)
-        self._fade.setStartValue(self._pink)
-        self._fade.setEndValue(float(target))
+        self._fade_from, self._fade_to = self._pink, float(target)
         self._fade.start()
 
     def enterEvent(self, ev):
@@ -674,9 +710,15 @@ class SegmentBar(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._value: float | None = 0.0
+        self._shown = Spring(0.0, "follow")     # the fill chases the real value, no lag
         self._phase = 0
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        self._fill = QTimer(self)
+        self._fill.setTimerType(Qt.PreciseTimer)
+        self._fill.setInterval(16)
+        self._fill.timeout.connect(self._fill_step)
+        self._fill_clock = 0.0
         self.setAccessibleName("Download progress")
 
     def value(self):
@@ -688,6 +730,24 @@ class SegmentBar(QWidget):
             self._timer.start(60)
         else:
             self._timer.stop()
+            if v < self._shown.x - 0.5:         # a new download starts empty, at once
+                self._shown.snap(v)
+            else:
+                import time
+                self._shown.to(v)
+                if not self._fill.isActive():
+                    self._fill_clock = time.monotonic()
+                    self._fill.start()
+        self.update()
+
+    def _fill_step(self):
+        import time
+        now = time.monotonic()
+        self._shown.step(now - self._fill_clock)
+        self._fill_clock = now
+        if self._shown.settled(0.01):
+            self._shown.snap(self._shown.target)
+            self._fill.stop()
         self.update()
 
     def _tick(self):
@@ -710,7 +770,7 @@ class SegmentBar(QWidget):
             span = max(3, n // 4)
             lit = {(self._phase + i) % (n + span) - span for i in range(span)}
         else:
-            lit = set(range(round(n * max(0.0, min(100.0, self._value)) / 100)))
+            lit = set(range(round(n * max(0.0, min(100.0, self._shown.x)) / 100)))
         glow = QColor(GLOW)
         glow.setAlpha(35)
         for i in lit:                   # phosphor bloom around each lit segment
@@ -2262,6 +2322,9 @@ class KitWindow(MainWindow):
 # Start-up: nothing shows until everything is ready, then the CRT switches on
 # --------------------------------------------------------------------------- #
 
+_CRT_OPEN = preset_curve("fade", 0.32)       # the switch-on line opening into the picture
+
+
 class CRTPowerOn(QWidget):
     """Covers the display and plays an old-TV switch-on: a bright dot stretches into a
     line, the line opens into the full picture, and a flash fades out."""
@@ -2341,17 +2404,17 @@ class CRTPowerOn(QWidget):
             p.fillRect(QRectF(0, 0, w, h), QColor(CRT_BG))
             return
         # open area: 0-0.25 dot -> line across, 0.25-0.7 line -> full height
-        if t < 0.25:
-            ow, oh = w * (0.04 + 0.96 * (t / 0.25) ** 0.6), 3.0
-        else:
-            k = min(1.0, (t - 0.25) / 0.45)
-            ow, oh = w, max(3.0, h * (1 - (1 - k) ** 3))
+        if t < 0.25:                    # the dot stretches into a line (a small reveal: expo)
+            ow, oh = w * (0.04 + 0.96 * ease_expo(t / 0.25)), 3.0
+        else:                           # the line opens into the picture (from-rest spring)
+            k = _CRT_OPEN(min(1.0, (t - 0.25) / 0.45))
+            ow, oh = w, max(3.0, min(h, h * k))
         hole = QPainterPath()
         hole.addRect(QRectF((w - ow) / 2, (h - oh) / 2, ow, oh))
         cover = QPainterPath()
         cover.addRect(QRectF(0, 0, w, h))
         p.fillPath(cover.subtracted(hole), QColor(CRT_BG))           # still-dark glass
-        flash = max(0.0, 1 - t / 0.7) ** 2                            # phosphor flash fading out
+        flash = 1 - ease_soft(t / 0.7)  # phosphor flash: a large area, so soft (never expo)
         c = QColor("#05eded" if OLED else "#bfe4ff")
         c.setAlpha(round(210 * flash))
         p.fillPath(hole, c)
@@ -2391,17 +2454,6 @@ def no_system_animation(w: QWidget) -> None:
                                                    ctypes.sizeof(on))
     except Exception:
         pass
-
-
-def ease_out_back(t: float, c: float = 1.1) -> float:
-    """0 -> 1, overshooting a touch before settling: a soft spring, no wobble."""
-    u = t - 1
-    return 1 + (c + 1) * u ** 3 + c * u ** 2
-
-
-def ease_in_back(t: float, c: float = 1.1) -> float:
-    """0 -> 1, easing back a hair first (anticipation), then accelerating away."""
-    return (c + 1) * t ** 3 - c * t ** 2
 
 
 class Motion(QWidget):
@@ -2488,40 +2540,49 @@ class Motion(QWidget):
         p.end()
 
 
-class Goodbye(Motion):
-    """Close: the head eases back a hair, then shrinks smoothly into its centre."""
+_GOODBYE, _GOODBYE_S = release("soft", 4.0)      # lets go: a small inhale, then gone
+_HELLO_S = 0.5
+_HELLO = preset_curve("soft", _HELLO_S)           # grows from rest, settles (~3% over)
+_SWOOP_S = 0.32
+_SWOOP_AWAY = preset_curve("fade", _SWOOP_S)      # minimize: quick, no bounce
+_SWOOP_BACK = preset_curve("soft", _SWOOP_S)      # restore: soft landing
 
-    DURATION = 0.34
+
+class Goodbye(Motion):
+    """Close (D3 Motion spring, 'soft' preset let go with a small outward push): the head
+    breathes in a hair, then shrinks into its centre and is gone."""
+
+    DURATION = _GOODBYE_S
 
     def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
         super().__init__(win, done, shot, hide_win=True)
 
     @staticmethod
     def scale_at(t: float) -> float:
-        return max(0.0, 1 - ease_in_back(t, 1.0))
+        return _GOODBYE(t)
 
     def state(self, t):
         return self.scale_at(t), 0.0
 
 
 class Hello(Goodbye):
-    """Open: the head grows out of its centre and settles with a soft spring."""
+    """Open (from-rest 'soft' spring): the head grows out of its centre and settles."""
 
-    DURATION = 0.42
+    DURATION = _HELLO_S
 
     def __init__(self, win: QWidget, done, shot: QPixmap | None = None):
         Motion.__init__(self, win, done, shot)
 
     @staticmethod
     def scale_at(t: float) -> float:
-        return ease_out_back(t, 1.0)
+        return _HELLO(t)
 
 
 class Swoop(Motion):
-    """Minimize: the head shrinks away while sliding down toward the taskbar.
-    Restore plays it backwards with a soft landing."""
+    """Minimize: the head shrinks away while sliding down toward the taskbar ('fade' spring).
+    Restore plays it backwards on a 'soft' spring for a gentle landing."""
 
-    DURATION = 0.3
+    DURATION = _SWOOP_S
     DROP = 160        # px it travels down
     EXTRA = (0, 0, 0, DROP)
 
@@ -2532,11 +2593,9 @@ class Swoop(Motion):
     @classmethod
     def state_at(cls, t: float, back: bool) -> tuple[float, float]:
         """(scale, drop px) at time t in 0..1."""
-        if back:
-            k = 1 - ease_out_back(t, 0.8)          # comes up and settles
-        else:
-            k = t * t * t                          # accelerates away
-        return max(0.0, 1 - k), cls.DROP * k
+        k = 1 - _SWOOP_BACK(t) if back else _SWOOP_AWAY(t)
+        k = min(1.0, max(-0.04, k))             # the landing may settle a hair past home
+        return 1 - k, cls.DROP * k
 
     def state(self, t):
         return self.state_at(t, self._back)
