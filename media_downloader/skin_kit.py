@@ -33,7 +33,7 @@ S = SIZE / ART
 CHARCOAL, CYAN, MINT, PINK = "#070b0e", "#05eded", "#e1ffff", "#ff64bd"
 DIM = "#6fb9b9"
 # blue phosphor CRT inside the display
-PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = "#a3c4d9", "#5f7f99", "#dbe7ee", "#6f9cbd"   # faded phosphor
+PHOS, PHOS_DIM, PHOS_HI, PHOS_LINE = "#cfe4f0", "#8fb0c6", "#f2f8fb", "#6f9cbd"   # phosphor (bright enough to read)
 CRT_BG, CRT_CORE, GLOW = "#1c0d15", "#5e3448", "#b88aa0"   # tube: a soft Miku-mouth pink
 
 with open(os.path.join(KIT, "layout.json")) as _f:
@@ -63,11 +63,12 @@ SCREEN_LAYOUT = {
 }
 PIXEL_FONT = "Glass TTY VT220"    # VT220 terminal face (public domain); round glass dots, kept anti-aliased
 FALLBACK_FONT = "Departure Mono"  # only for the few signs the VT220 set lacks (… ↓ →)
-FONT_PX = 24                       # its dot grid is 20 per em: cap height ~15.6 px, 12 px advance
+FONT_PX = 26                       # its dot grid is 20 per em: cap height ~17 px, 13 px advance
 # DEC "dot stretching": the VT100/VT220 lengthened every lit dot by one more along the
 # scanline (a row OR'd with itself shifted right), so thin strokes still lit the phosphor.
 # Qt's synthetic bold does exactly that: the glyph drawn again 1 px to the right.
 DOT_STRETCH = True
+SCAN_FILL = FONT_PX / 20 / 2       # half a font row: dark-on-light labels drawn twice this far apart
 
 
 def load_pixel_font() -> str:
@@ -175,7 +176,6 @@ def set_theme(name: str) -> None:
     SCREEN = screen_path()
     EATING = f"{THEME_NAMES[name]} is eating, wait a little"
 # the tongue (window px): a round dome, centred, its lower half hidden below the display
-TONGUE = QRectF(146, 285, 430, 430)
 PREVIEW_DIM = 0.5   # how much the display darkens the thumbnail so the controls stay readable
 
 
@@ -473,7 +473,7 @@ class PixelButton(HoverGrow, QAbstractButton):
         self._paint_shine(p, pill)
         p.setPen(QPen(QColor(255, 255, 255, 150 if on else 40), 1))       # top gloss line
         p.drawLine(QPointF(r.left() + rad, r.top() + 3), QPointF(r.right() - rad, r.top() + 3))
-        ink = QColor("#04161a" if on else "#2a4a50")
+        ink = QColor("#000a0d" if on else "#2a4a50")
         if self.icon_name == "folder":
             p.setRenderHint(QPainter.Antialiasing, False)
             u = 2                                                            # one icon pixel
@@ -484,7 +484,8 @@ class PixelButton(HoverGrow, QAbstractButton):
             p.setRenderHint(QPainter.Antialiasing, False)
             p.setFont(self.font())
             p.setPen(ink)
-            p.drawText(self.rect().adjusted(0, 1, 0, 1), Qt.AlignCenter, self.text())
+            for dy in (0.0, SCAN_FILL):        # fill the face's scan gaps: solid dark ink
+                p.drawText(QRectF(self.rect()).adjusted(0, 1 + dy, 0, 1 + dy), Qt.AlignCenter, self.text())
         if self.hasFocus() and self.focusReason_keyboard:      # only when reached with Tab
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(QPen(QColor(255, 255, 255, 120), 1))
@@ -664,6 +665,20 @@ class KitCombo(QComboBox):
                 w.setAutoFillBackground(True)
             no_system_animation(box)
         super().showPopup()
+
+    def paintEvent(self, _ev):
+        """The label is drawn twice, half a font row apart: the VT220 face's own scan gaps
+        fill in, so dark text on a light pill reads as solid as a lit phosphor line."""
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox, QStylePainter
+        p = QStylePainter(self)
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        p.drawComplexControl(QStyle.CC_ComboBox, opt)
+        for dy in (0.0, SCAN_FILL):
+            p.save()
+            p.translate(0, dy)
+            p.drawControl(QStyle.CE_ComboBoxLabel, opt)
+            p.restore()
 
 
 class KitPopup(QDialog):
@@ -1012,7 +1027,7 @@ class CRTOverlay(QWidget):
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
         # scanlines
         for y in range(0, h, 3):
-            p.fillRect(QRectF(0, y + 2, w, 1), QColor(18, 0, 8, 100))
+            p.fillRect(QRectF(0, y + 2, w, 1), QColor(18, 0, 8, 80))
         # faded phosphor haze: washes out every colour on the glass a little
         p.fillRect(QRectF(0, 0, w, h), QColor(225, 195, 210, 26))
         # vignette: tube corners fall off into black
@@ -1063,7 +1078,7 @@ class CRTOverlay(QWidget):
             self._paint_idle(p)
         p.drawPixmap(0, 0, self._cache)
         if not OLED and getattr(self, "_bloom", None) is not None:
-            p.setOpacity(0.22)
+            p.setOpacity(0.3)
             p.setCompositionMode(QPainter.CompositionMode_Screen)
             p.drawPixmap(0, 0, self._bloom)
         p.end()
@@ -1116,15 +1131,6 @@ class KitCanvas(QWidget):
         tube.setColorAt(0, QColor(CRT_CORE))
         tube.setColorAt(1, QColor(CRT_BG))
         p.fillRect(box, tube)
-        if not OLED:    # the tongue: a soft red dome rising from the bottom, behind the controls
-            tongue = QPainterPath()
-            tongue.addEllipse(TONGUE)
-            tg = QRadialGradient(QPointF(TONGUE.center().x(), TONGUE.top() + TONGUE.height() * 0.45),
-                                 TONGUE.width() * 0.5)
-            tg.setColorAt(0, QColor(214, 64, 86, 78))
-            tg.setColorAt(0.93, QColor(214, 64, 86, 66))
-            tg.setColorAt(1, QColor(214, 64, 86, 40))
-            p.fillPath(tongue, tg)
         p.restore()
         # the shell goes on top: its see-through mouth shows the tube, and its soft inner
         # shadow falls over the tube's edge
