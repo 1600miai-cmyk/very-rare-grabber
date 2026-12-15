@@ -726,7 +726,7 @@ class KitPopup(QDialog):
 
     # a button that opens a popup plays only the page sounds (no click sound)
     def showEvent(self, ev):
-        sound.play("open")
+        sound.play("click")
         super().showEvent(ev)
 
     def done(self, r):
@@ -740,7 +740,7 @@ class KitPopup(QDialog):
     def _page_closed(self):
         if not self._sounded:
             self._sounded = True
-            sound.play("close")
+            sound.play("click")
 
     def paintEvent(self, _ev):
         p = QPainter(self)
@@ -1077,11 +1077,11 @@ class CRTOverlay(QWidget):
             return pm
         # aperture mask: faint red/green/blue phosphor columns
         for x in range(0, w, 3):
-            for i, c in enumerate(((255, 40, 60, 12), (40, 255, 120, 9), (60, 120, 255, 16))):
+            for i, c in enumerate(((255, 40, 60, 34), (40, 255, 120, 26), (60, 120, 255, 42))):   # the pixel grid
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
         # scanlines, in the tube's own darkest colour
         scan = QColor(T["bg"]).darker(160)
-        scan.setAlpha(62)
+        scan.setAlpha(85)
         for y in range(0, h, 3):
             p.fillRect(QRectF(0, y + 2, w, 1), scan)
         # faded phosphor haze: washes out every colour on the glass a little
@@ -1418,7 +1418,7 @@ class KitWindow(MainWindow):
             return widget
 
         def press(*_):
-            sound.play("press")
+            sound.play("click")
 
         def pix(name, text, tip, slot, icon=""):
             b = place(PixelButton(text, tip, icon), name)
@@ -1466,11 +1466,11 @@ class KitWindow(MainWindow):
         self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard", self._paste)
 
         self.format_combo = place(KitCombo(), "format")
-        self.format_combo.prefix = "FMT"
+        self.format_combo.prefix = "FORMAT"
         self.format_combo.addItems(list(FORMATS.keys()))
         self.format_combo.setAccessibleName("Format")
         self.quality_combo = place(KitCombo(), "quality")
-        self.quality_combo.prefix = "QUAL"
+        self.quality_combo.prefix = "QUALITY"
         self.quality_combo.setAccessibleName("Quality")
         self.download_btn = pix("download", "DOWNLOAD", "Download", self._add_job)
         self.download_btn.pinkable = True
@@ -2067,10 +2067,10 @@ class KitWindow(MainWindow):
         return d, lay
 
     def _uninstall(self):
-        sound.play("open")                    # it opens a question: page sounds, no click
+        sound.play("click")                    # it opens a question: one click sound, not two
         super()._uninstall()
         if not getattr(self, "_uninstalling", False):
-            sound.play("close")
+            sound.play("click")
 
     def _confirm(self, title: str, text: str, yes: str, no: str) -> bool:
         """A yes/no question in the app's own popup style (a click outside = no)."""
@@ -2411,7 +2411,7 @@ class KitWindow(MainWindow):
             box.hide()
             box.deleteLater()
             self.url_edit.setFocus()
-        ok.clicked.connect(lambda: sound.play("press"))
+        ok.clicked.connect(lambda: sound.play("click"))
         ok.clicked.connect(away)
         lay.addWidget(ok, alignment=Qt.AlignCenter)
         # sized to its text and centred on the display
