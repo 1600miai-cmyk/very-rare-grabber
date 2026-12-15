@@ -2847,6 +2847,14 @@ class Swoop(Motion):
         return self.state_at(t, self._back)
 
 
+class _NoTooltips(QWidget):
+    """Hover explanations (tooltips) are off everywhere in this design (Tom's call)."""
+
+    def eventFilter(self, _obj, ev):
+        from PySide6.QtCore import QEvent
+        return ev.type() == QEvent.ToolTip
+
+
 def launch(app, make_window):
     """Load everything with nothing on screen, then show the finished window in one go
     and switch its display on. Returns the window."""
@@ -2863,6 +2871,8 @@ def launch(app, make_window):
             from .updater import cleanup_temp
             cleanup_temp()                  # old update downloads
         threading.Thread(target=work, daemon=True).start()
+    app._no_tips = _NoTooltips()
+    app.installEventFilter(app._no_tips)
     win = make_window()
     win.ensurePolished()
     win.grab()                      # lays out and paints every widget once, off screen
