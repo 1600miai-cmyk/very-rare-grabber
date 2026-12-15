@@ -1025,10 +1025,6 @@ class CRTOverlay(QWidget):
         if sig != getattr(self, "_sig", None):  # something appeared, moved or went away:
             self._sig = sig                     # look again now, never glow a stale picture
             self._bleed_at = 0.0
-            self._watch()
-        if getattr(self, "_dirty", False):      # some text or control repainted (a new value,
-            self._dirty = False                 # hover, typing): the glow follows next tick
-            self._bleed_at = 0.0
         if self.still:
             if self._bleed is not None or getattr(self, "_bloom", None) is not None:
                 self._bleed = self._bloom = None
@@ -1037,42 +1033,34 @@ class CRTOverlay(QWidget):
             self._bleed_at = now
             self._bleed = self._grab_bleed()
             self._flick = self._flicker(now - self._born)
-            self._pending = True        # what repaints under the glass until our own paint
-            self.update()               # is our doing, not a change of what's on screen               # the whole glass, a couple of times a second
+            self.update()               # the whole glass, a couple of times a second               # the whole glass, a couple of times a second
             return
         # in between, only the strip the refresh band moves through
         from PySide6.QtCore import QRect
         y = self._band_y(now - self._born)
         band = QRect(0, round(y - 70), self.width(), 150)
         if band.intersects(self.rect()):
-            self._pending = True
             self.update(band)
-
-    def _watch(self):
-        """Hear every repaint of what's on the display, so the bleed is never older than
-        one tick (it used to lag up to a second: the old text glowed under the new one)."""
-        parent = self.parentWidget()
-        seen = getattr(self, "_watched", None)
-        if seen is None:
-            seen = self._watched = set()
-        for w in parent.findChildren(QWidget):
-            if w is self or id(w) in seen or any(w is k or k.isAncestorOf(w) for k in self.skip):
-                continue
-            seen.add(id(w))
-            w.installEventFilter(self)
-
-    def eventFilter(self, obj, ev):
-        from PySide6.QtCore import QEvent
-        if ev.type() == QEvent.Paint and not self._grabbing and not getattr(self, "_pending", False):
-            self._dirty = True
-        return False
 
     def _layout_sig(self):
         parent = self.parentWidget()
         if parent is None:
             return None
-        return tuple((id(c), c.isVisible(), c.geometry().getRect()) for c in parent.children()
-                     if isinstance(c, QWidget) and c is not self)
+        # what each control shows, too (a new format, typed text, a status, a hover): the
+        # glow is redone on the next tick, so old text never glows under the new one
+        def look(c):
+            if isinstance(c, QLineEdit):
+                return c.text(), c.hasFocus()
+            if isinstance(c, QComboBox):
+                return c.currentIndex(), c.underMouse(), c.hasFocus()
+            if isinstance(c, QLabel):
+                return c.text(), c.property("state")
+            if isinstance(c, QAbstractButton):
+                return c.text(), c.isEnabled(), c.isDown(), round(getattr(c, "_amt", 0.0), 2), \
+                    round(getattr(c, "_pink", 0.0), 2)
+            return None
+        return tuple((id(c), c.isVisible(), c.geometry().getRect(), look(c)) for c in parent.children()
+                     if isinstance(c, QWidget) and c is not self and c not in self.skip)
 
     def _band_y(self, t: float) -> float:
         return (t % self.IDLE_BAND_S) / self.IDLE_BAND_S * (self.height() + 120) - 60
@@ -1268,7 +1256,6 @@ class CRTOverlay(QWidget):
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
-        self._pending = False
         if self._grabbing:              # being looked at for the bleed: show nothing
             return
         if self._cache is None or self._cache.devicePixelRatio() != dpr:
