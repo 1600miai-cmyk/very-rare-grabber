@@ -1,0 +1,14 @@
+# ACTIVE USERS counter (Cloudflare Worker + one SQLite Durable Object, free plan).
+# Deployed by .github/workflows/counter.yml.
+name = "very-rare-grabber-users"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "USERS"
+class_name = "Users"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Users"]

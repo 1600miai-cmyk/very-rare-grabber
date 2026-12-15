@@ -279,6 +279,8 @@ class MainWindow(QMainWindow):
             self.worker.current.cancel()
         self.queue.clear()
         self._uninstalling = True
+        from . import users
+        users.bye()                     # ACTIVE USERS: this computer stops counting
         self.settings.clear()
         self.settings.sync()
         try:
@@ -605,6 +607,10 @@ def hold_running_mutex():
 
 
 def main():
+    if "--unregister" in sys.argv:      # run by the Windows uninstaller: ACTIVE USERS - 1
+        from .users import bye
+        bye()
+        return
     from .elevation import drop_admin_or_continue
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
         return

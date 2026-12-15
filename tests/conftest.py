@@ -2,6 +2,7 @@ import functools
 import http.server
 import os
 os.environ.setdefault("VRG_MUTE", "1")
+os.environ.setdefault("VRG_USERS_URL", "")   # never count test runs
 import subprocess
 import threading
 
