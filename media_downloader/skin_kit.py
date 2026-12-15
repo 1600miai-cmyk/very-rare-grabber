@@ -1078,15 +1078,13 @@ class CRTOverlay(QWidget):
             return pm
         # aperture mask: faint red/green/blue phosphor columns
         for x in range(0, w, 3):
-            for i, c in enumerate(((255, 40, 60, 16), (40, 255, 120, 12), (60, 120, 255, 20))):   # the pixel grid
+            for i, c in enumerate(((255, 40, 60, 10), (40, 255, 120, 10), (60, 120, 255, 8))):   # the pixel grid
                 p.fillRect(QRectF(x + i, 0, 1, h), QColor(*c))
         # pixel grid: dark scanlines and dark columns, so the glass reads as little cells
         scan = QColor(0, 0, 0, 60)
         for y in range(0, h, 3):
             p.fillRect(QRectF(0, y + 2, w, 1), scan)
-        col = QColor(0, 0, 0, 34)
-        for x in range(0, w, 3):
-            p.fillRect(QRectF(x + 2, 0, 1, h), col)
+
         # faded phosphor haze: washes out every colour on the glass a little
         haze = mix(QColor(T["fg"]), QColor("white"), 0.5)
         haze.setAlpha(6)
