@@ -2,8 +2,8 @@ name: Build and release
 
 # Started by hand only (Actions > Run workflow): builds Windows, macOS and Linux; each one uploads its files to the
 # GitHub release named after the version in media_downloader/__init__.py ("vX.Y.Z") as
-# soon as it is built, with build-<os>.txt holding the run number: installed apps compare
-# it with their own __build__, so every published build is offered by the Update button.
+# soon as it is built. Every published build has its own new version: installed apps
+# offer an update when the latest release's version is higher than theirs.
 
 on:
   workflow_dispatch:
@@ -109,12 +109,6 @@ jobs:
         run: |
           python tools/get_qjs.py
           python tools/check_real_downloads.py real-downloads
-      - name: Stamp build number
-        shell: bash
-        run: |
-          sed -i.bak "s/^__build__ = .*/__build__ = ${{ github.run_number }}/" media_downloader/__init__.py
-          rm -f media_downloader/__init__.py.bak
-          cat media_downloader/__init__.py
       - name: Build
         run: python build.py
       - name: Check the packaged app
@@ -141,11 +135,6 @@ jobs:
                 and r["js_ok"] is True and r["ejs"] is True and all(r["encoders"].values()))
           raise SystemExit(0 if ok else "packaged app self-test failed")
           PY
-      - name: Build number file
-        shell: bash
-        run: |
-          case "${{ runner.os }}" in Windows) P=windows;; macOS) P=macos;; *) P=linux;; esac
-          echo "${{ github.run_number }}" > "dist/build-$P.txt"
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: bash
@@ -190,4 +179,3 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/*.dmg
-            dist/build-*.txt

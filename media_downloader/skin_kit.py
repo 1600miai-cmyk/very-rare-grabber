@@ -2295,11 +2295,11 @@ class KitWindow(MainWindow):
     REPO_URL = "https://github.com/1600miai-cmyk/very-rare-grabber"
 
     def _show_info(self):
-        from . import __build__, __version__
+        from . import __version__
         d, lay = self._popup("Info")
         s = self.settings
         count = int(s.value("stats/count", 0))
-        ver = f"v{__version__}" + (f" build {__build__}" if __build__ else "")
+        ver = f"v{__version__}"
         link = QLabel(f'<a href="{self.REPO_URL}" style="color:{PHOS_HI}; text-decoration:underline;">{ver}</a>')
         link.setObjectName("infoVersion")
         link.setTextFormat(Qt.RichText)

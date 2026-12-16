@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import __build__, __version__
+from . import __version__
 from .uninstall import APP_EXE, install_root, looks_like_install
 
 
@@ -83,29 +83,13 @@ def _get(url: str, accept: str = "application/vnd.github+json", timeout: float =
     return urllib.request.urlopen(req, timeout=timeout, context=_context())
 
 
-def current_label(version: str = __version__, build: int = __build__) -> str:
-    return f"v{version}" + (f" build {build}" if build else "")
+def current_label(version: str = __version__) -> str:
+    return f"v{version}"
 
 
-def _remote_build(rel: dict) -> int:
-    """Build number of this OS's files in the release (CI uploads build-<os>.txt)."""
-    a = next((a for a in rel.get("assets", []) if a.get("name") == f"build-{platform_tag()}.txt"), None)
-    if not a:
-        return 0
-    try:
-        with _get(a["browser_download_url"], accept="application/octet-stream") as r:
-            return int(r.read(32).decode("ascii", "ignore").strip() or 0)
-    except (OSError, ValueError):
-        return 0
-
-
-def check(current: str = __version__, build: int | None = None) -> dict | None:
-    """Return info about a newer release, or None if this copy is up to date.
-
-    Newer = a higher version tag, or (built app) the same tag rebuilt with a higher
-    build number, since every push to main re-publishes the current version.
-    """
-    build = __build__ if build is None else build
+def check(current: str = __version__) -> dict | None:
+    """Return info about a newer release (a higher version tag), or None if this copy is
+    up to date. Every published build has its own version."""
     if not configured():
         raise UpdateError("Updates aren't set up yet")
     try:
@@ -120,13 +104,7 @@ def check(current: str = __version__, build: int | None = None) -> dict | None:
     except OSError:
         raise UpdateError("No internet connection") from None
     tag = rel.get("tag_name", "")
-    newer_tag = parse_version(tag) > parse_version(current)
-    remote_build = 0
-    if frozen() and not newer_tag:
-        remote_build = _remote_build(rel)
-        if not (build and remote_build > build):
-            return None
-    elif not newer_tag:
+    if not parse_version(tag) > parse_version(current):
         return None
     want = f"{APP_EXE}-{platform_tag()}.zip"
     kind = "zip"
@@ -144,9 +122,9 @@ def check(current: str = __version__, build: int | None = None) -> dict | None:
     else:
         url, size, sha256 = rel.get("zipball_url"), 0, ""
     version = tag.lstrip("v")
-    return {"version": version, "tag": tag, "url": url, "size": size, "build": remote_build, "kind": kind,
+    return {"version": version, "tag": tag, "url": url, "size": size, "kind": kind,
             "sha256": sha256,
-            "label": current_label(version, remote_build),
+            "label": current_label(version),
             "notes": (rel.get("body") or "").strip()}
 
 
