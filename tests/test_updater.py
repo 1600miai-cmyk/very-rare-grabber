@@ -29,7 +29,7 @@ def _zip(files: dict[str, str], top: str) -> bytes:
 def gh(monkeypatch):
     """A fake GitHub API + download host on localhost."""
     state = {"tag": "v9.9.9", "zip": _zip({"main.py": "print('new')\n",
-                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123"), "build": 42,
+                                           "media_downloader/core.py": "# new core\n"}, "owner-repo-abc123"),
              "digest": "sha256:" + __import__("hashlib").sha256(b"MZ!!").hexdigest()}
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -45,13 +45,9 @@ def gh(monkeypatch):
                                                "browser_download_url": f"{base}/app.zip", "size": 1},
                                               {"name": "VeryRareGrabber-Setup.exe",
                                                "browser_download_url": f"{base}/setup.exe", "size": 4,
-                                               "digest": state["digest"]},
-                                              {"name": f"build-{updater.platform_tag()}.txt",
-                                               "browser_download_url": f"{base}/build.txt"}]}).encode()
+                                               "digest": state["digest"]}] }).encode()
             elif self.path == "/setup.exe":
                 body = b"MZ!!"
-            elif self.path == "/build.txt":
-                body = str(state["build"]).encode()
             elif self.path == "/src.zip":
                 body = state["zip"]
             else:
@@ -127,23 +123,22 @@ def test_frozen_swap_script(tmp_path):
     assert not new.exists() and not (tmp_path / "VeryRareGrabber.old").exists()
 
 
-def test_same_version_newer_build(gh, monkeypatch):
-    """Every push re-publishes v1.0.0: a built app still sees the newer build."""
-    gh["tag"] = "v1.0.0"
+def test_every_build_is_a_new_version(gh, monkeypatch):
+    """No build numbers: a built app updates only to a higher version."""
+    gh["tag"] = "v1.0.1"
     monkeypatch.setattr(updater, "frozen", lambda: True)
-    info = updater.check("1.0.0", build=41)
-    assert info and info["build"] == 42 and info["url"].endswith("/app.zip")
-    assert "build 42" in info["label"]
-    assert updater.check("1.0.0", build=42) is None
-    assert updater.check("1.0.0", build=0) is None      # not a release build: never nags
+    info = updater.check("1.0.0")
+    assert info and info["url"].endswith("/app.zip") and info["label"] == "v1.0.1"
+    assert updater.check("1.0.1") is None
+    assert updater.check("1.1.0") is None
 
 
 def test_setup_install_updates_with_setup(gh, monkeypatch):
     """A copy installed by the Windows Setup updates by running the new Setup."""
-    gh["tag"] = "v1.0.0"
+    gh["tag"] = "v1.0.1"
     monkeypatch.setattr(updater, "frozen", lambda: True)
     monkeypatch.setattr(updater, "setup_installed", lambda root=None: True)
-    info = updater.check("1.0.0", build=41)
+    info = updater.check("1.0.0")
     assert info["kind"] == "setup" and info["url"].endswith("/setup.exe")
     path = updater.download(info)
     assert path.endswith("VeryRareGrabber-Setup.exe") and open(path, "rb").read() == b"MZ!!"
@@ -176,11 +171,11 @@ def test_cleanup_temp_keeps_recent(tmp_path, monkeypatch):
 
 
 def test_damaged_update_is_never_run(gh, monkeypatch):
-    gh["tag"] = "v1.0.0"
+    gh["tag"] = "v1.0.1"
     gh["digest"] = "sha256:" + "0" * 64
     monkeypatch.setattr(updater, "frozen", lambda: True)
     monkeypatch.setattr(updater, "setup_installed", lambda root=None: True)
-    info = updater.check("1.0.0", build=41)
+    info = updater.check("1.0.0")
     with pytest.raises(updater.UpdateError, match="damaged"):
         updater.download(info)
 

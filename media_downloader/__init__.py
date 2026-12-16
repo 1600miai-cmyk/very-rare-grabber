@@ -1,3 +1,1 @@
-__version__ = "2.0.0"
-# set by the GitHub build (run number); 0 = not a release build
-__build__ = 0
+__version__ = "2.1.0"     # a new version for every published build
