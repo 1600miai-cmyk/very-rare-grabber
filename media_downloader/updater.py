@@ -119,6 +119,8 @@ def check(current: str = __version__) -> dict | None:
         url, size = asset["browser_download_url"], asset.get("size", 0)
         digest = str(asset.get("digest") or "")
         sha256 = digest[7:].lower() if digest.startswith("sha256:") else ""
+        if kind == "setup" and not sha256:
+            raise UpdateError("This update can't be verified yet, try again later")
     else:
         url, size, sha256 = rel.get("zipball_url"), 0, ""
     version = tag.lstrip("v")
@@ -282,9 +284,10 @@ def _schedule_swap(root: str, new_root: str, pid: int) -> str:
         script = os.path.join(tempfile.gettempdir(), f"vrg_update_{pid}.bat")
         sys32 = r"%SystemRoot%\System32"
         ping = f"{sys32}\\PING.EXE -n 2 127.0.0.1 >nul"
-        with open(script, "w", encoding="mbcs", errors="replace") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write(
                 "@echo off\r\n"
+                "%SystemRoot%\\System32\\chcp.com 65001 >nul\r\n"     # accents in the user's folder name
                 ":wait\r\n"
                 f'{sys32}\\tasklist.exe /NH /FI "PID eq {pid}" 2>nul | {sys32}\\find.exe " {pid} " >nul '
                 f"&& ({ping} & goto wait)\r\n"

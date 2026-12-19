@@ -372,6 +372,10 @@ class Downloader:
                 self.on_progress(-1, "Making GIF…")
                 width = _leading_int(job.quality) or 480
                 gif_path = os.path.splitext(produced)[0] + ".gif"
+                if os.path.normcase(gif_path) == os.path.normcase(produced):
+                    # already a GIF: ffmpeg can't read and write the same file
+                    produced = os.path.splitext(produced)[0] + ".source.gif"
+                    os.replace(gif_path, produced)
                 cmd = gif_ffmpeg_cmd(ffmpeg, produced, gif_path, width, job.gif_fps,
                                      job.gif_start, job.gif_duration)
                 self.on_log(" ".join(cmd))

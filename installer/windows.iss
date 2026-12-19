@@ -41,7 +41,7 @@ Source: "..\dist\VeryRareGrabber\*"; DestDir: "{app}"; Flags: ignoreversion recu
 
 [Icons]
 Name: "{userprograms}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"
-Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon
+Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon; Check: FirstInstall
 
 [Run]
 ; Windows keeps old icons in a cache keyed by the file path: rebuild it so the shortcuts,
@@ -59,6 +59,21 @@ Filename: "{app}\VeryRareGrabber.exe"; Parameters: "--unregister"; Flags: runhid
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+var
+  AlreadyThere: Boolean;
+
+// An update must not bring back a desktop shortcut the user deleted.
+function InitializeSetup(): Boolean;
+begin
+  AlreadyThere := FileExists(ExpandConstant('{localappdata}\Programs\VeryRareGrabber\VeryRareGrabber.exe'));
+  Result := True;
+end;
+
+function FirstInstall(): Boolean;
+begin
+  Result := not AlreadyThere;
+end;
+
 // Started by the app itself (Update / Uninstall buttons): the app is closing on its own,
 // so give it a moment (it holds the VeryRareGrabberRunning mutex while open).
 function FromApp(): Boolean;

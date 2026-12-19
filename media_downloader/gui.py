@@ -5,6 +5,7 @@ import os
 import queue
 import subprocess
 import sys
+import threading
 import traceback
 
 from PySide6.QtCore import QObject, QSettings, Qt, QThread, QTimer, QUrl, Signal, Slot
@@ -21,6 +22,14 @@ from .core import (BROWSERS, FORMATS, GIF_FPS, VIDEO_EXTS, Downloader, Job,
                    default_download_dir, find_ffmpeg, find_js_runtime, qualities_for)
 
 COL_TITLE, COL_FORMAT, COL_STATUS, COL_PROGRESS = range(4)
+
+
+def stored_number(settings, key, default=0, cast=int):
+    """A number kept in the settings. A damaged value counts as the default."""
+    try:
+        return cast(settings.value(key, default))
+    except (TypeError, ValueError):
+        return default
 
 
 class _Events:
@@ -41,6 +50,7 @@ class Worker(QObject):
     def __init__(self):
         super().__init__()
         self.current: Downloader | None = None
+        self.stop = threading.Event()      # Cancel clicked before the job really started
         self.events: queue.Queue = queue.Queue()
         for n in ("progress", "title", "log", "finished"):
             ev = _Events(n)
@@ -56,6 +66,8 @@ class Worker(QObject):
             on_title=lambda t: self.title.emit(row, t),
         )
         self.current = dl
+        if self.stop.is_set():
+            dl.cancel()
         try:
             path = dl.run()
             self.finished.emit(row, True, path)
@@ -278,17 +290,16 @@ class MainWindow(QMainWindow):
         if self.worker.current:
             self.worker.current.cancel()
         self.queue.clear()
+        try:
+            schedule_removal(root)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.critical(self, "Uninstall failed", str(e))
+            return
         self._uninstalling = True
         from . import users
         users.bye()                     # ACTIVE USERS: this computer stops counting
         self.settings.clear()
         self.settings.sync()
-        try:
-            schedule_removal(root)
-        except Exception as e:  # noqa: BLE001
-            QMessageBox.critical(self, "Uninstall failed", str(e))
-            self._uninstalling = False
-            return
         # close (kit skin plays its goodbye), then make sure the process really ends so the
         # removal script can delete the files (a stuck thread must not keep it alive)
         for w in QApplication.topLevelWidgets():
@@ -317,7 +328,10 @@ class MainWindow(QMainWindow):
                 name, args = self.worker.events.get_nowait()
             except queue.Empty:
                 return
-            self._handlers[name](*args)
+            try:
+                self._handlers[name](*args)
+            except Exception:  # noqa: BLE001  one bad event must not lose the next ones
+                traceback.print_exc()
 
     def _check_tools(self):
         ff = find_ffmpeg()
@@ -419,9 +433,11 @@ class MainWindow(QMainWindow):
         self.cancel_btn.setEnabled(True)
         self.table.item(row, COL_STATUS).setText("Starting…")
         self._append_log(f"\n=== {job.url}  →  {job.ext.upper()} ({job.quality})")
+        self.worker.stop.clear()
         self.start_job.emit(row, job)
 
     def _cancel(self):
+        self.worker.stop.set()
         if self.worker.current:
             self.worker.current.cancel()
             self._append_log("Cancelling…")
