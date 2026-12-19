@@ -85,12 +85,12 @@ if sys.platform == "win32":
                     fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'Very Rare'),
-      StringStruct('FileDescription', 'Very Rare Grabber'),
+      StringStruct('FileDescription', 'Rare Grabber'),
       StringStruct('FileVersion', '{__version__}'),
       StringStruct('InternalName', 'VeryRareGrabber'),
       StringStruct('LegalCopyright', 'Very Rare'),
       StringStruct('OriginalFilename', 'VeryRareGrabber.exe'),
-      StringStruct('ProductName', 'Very Rare Grabber'),
+      StringStruct('ProductName', 'Rare Grabber'),
       StringStruct('ProductVersion', '{__version__}')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])])
 """)

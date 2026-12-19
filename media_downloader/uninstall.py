@@ -76,8 +76,10 @@ def schedule_removal(root: str, pid: int | None = None, verify: bool = True) -> 
                 ":del\r\n"
                 f'if exist "{root}" rmdir /s /q "{root}" 2>nul\r\n'
                 f'if exist "{root}" (set /a n+=1 & if not "!n!"=="30" ({sys32}\\PING.EXE -n 2 127.0.0.1 >nul & goto del))\r\n'
-                f'del "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Very Rare Grabber.lnk" 2>nul\r\n'
-                f'del "%USERPROFILE%\\Desktop\\Very Rare Grabber.lnk" 2>nul\r\n'
+                # the second name is the one used up to 2.1.1
+                + "".join(f'del "{place}\\{name}.lnk" 2>nul\r\n'
+                          for place in (r"%APPDATA%\Microsoft\Windows\Start Menu\Programs", r"%USERPROFILE%\Desktop")
+                          for name in ("Rare Grabber", "Very Rare Grabber")) +
                 ":end\r\n"
                 'del "%~f0"\r\n'
             )
