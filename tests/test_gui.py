@@ -502,6 +502,24 @@ def test_close_while_worker_stuck_does_not_abort(monkeypatch, tmp_path):
     assert t.wait(5000)
 
 
+def test_closing_the_window_ends_the_app():
+    """The closing motion hides the window before it closes: the app must still end, not stay
+    in memory without a window."""
+    from PySide6.QtCore import QTimer
+    from media_downloader.skin_kit import Goodbye
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w._goodbye = Goodbye(w, w._finish_close)
+    still_open = 9
+    guard = QTimer()
+    guard.setSingleShot(True)
+    guard.timeout.connect(lambda: app.exit(still_open))
+    guard.start(8000)
+    assert app.exec() == 0
+    guard.stop()
+    assert not w.isVisible() and not w.thread.isRunning()
+
+
 def test_kit_card_stays_above_hovered_buttons():
     """The UPDATED / thank-you card stays on top when a button under it grows on hover."""
     app = QApplication.instance() or QApplication([])

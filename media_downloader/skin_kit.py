@@ -2080,7 +2080,10 @@ class KitWindow(MainWindow):
     def _finish_close(self):
         self._goodbye = None
         self._goodbye_done = True
-        self.close()
+        # the motion has already hidden the window, and Qt only ends the app by itself when a
+        # visible window closes: without this it stays in memory with nothing on screen
+        if self.close():
+            QApplication.exit(0)
 
     # ---- update -----------------------------------------------------------
     def _run_bg(self, fn, done):
