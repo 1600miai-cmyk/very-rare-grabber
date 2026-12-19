@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .core import BROWSERS, FORMATS, GIF_FPS
-from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow
+from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, MainWindow, stored_number
 from . import sound
 from .motion import Spring, expo as ease_expo, preset_curve, release, soft as ease_soft  # D3 Motion
 
@@ -1692,7 +1692,7 @@ class KitWindow(MainWindow):
         self._secret_x.setObjectName("secretClose")
         self._secret_x.clicked.connect(self._secret_stop)
         self._secret_x.hide()
-        self._secret_vol = place(VolumeControl(float(self.settings.value("secret/volume", 1.0))),
+        self._secret_vol = place(VolumeControl(stored_number(self.settings, "secret/volume", 1.0, float)),
                                  "secretVolume")
         self._secret_vol.changed.connect(self._set_secret_volume)
         self._secret_vol.hide()
@@ -1859,6 +1859,8 @@ class KitWindow(MainWindow):
         self.gif_label.hide()
 
     def _add_job(self):
+        if getattr(self, "_updating", False):      # the app is about to restart
+            return self._url_error("Wait for the update")
         urls = self.url_edit.text().split()
         if not urls:
             return self._url_error("Paste a link first")
@@ -2142,6 +2144,9 @@ class KitWindow(MainWindow):
 
     def _download_update(self, info):
         from . import updater
+        if self.busy or self.queue:         # a download started while the popup was open
+            return self._set_status("Finish the downloads first", state="error")
+        self._updating = True
         self.update_btn.setEnabled(False)
         self.download_btn.setEnabled(False)
         self._set_status(f"Getting {info['label']}", state="")
@@ -2166,6 +2171,7 @@ class KitWindow(MainWindow):
             ticker.stop()
             ticker.deleteLater()
             if err:
+                self._updating = False
                 self.update_btn.setEnabled(True)
                 self.download_btn.setEnabled(True)
                 self.bar.setValue(0)
@@ -2177,6 +2183,7 @@ class KitWindow(MainWindow):
             try:
                 updater.apply(new_root)
             except Exception as e:  # noqa: BLE001
+                self._updating = False
                 self.update_btn.setEnabled(True)
                 self.download_btn.setEnabled(True)
                 return self._set_status(str(e).splitlines()[0], state="error")
@@ -2191,8 +2198,8 @@ class KitWindow(MainWindow):
     # ---- stats ------------------------------------------------------------
     def _bump_stats(self, nbytes: int):
         s = self.settings
-        s.setValue("stats/count", int(s.value("stats/count", 0)) + 1)
-        s.setValue("stats/bytes", int(s.value("stats/bytes", 0)) + nbytes)
+        s.setValue("stats/count", stored_number(s, "stats/count") + 1)
+        s.setValue("stats/bytes", stored_number(s, "stats/bytes") + nbytes)
 
     def _center_popup(self, d: QDialog):
         """Put a popup right in the middle of the display (its real size, laid out first)."""
@@ -2298,7 +2305,7 @@ class KitWindow(MainWindow):
         from . import __version__
         d, lay = self._popup("Info")
         s = self.settings
-        count = int(s.value("stats/count", 0))
+        count = stored_number(s, "stats/count")
         ver = f"v{__version__}"
         link = QLabel(f'<a href="{self.REPO_URL}" style="color:{PHOS_HI}; text-decoration:underline;">{ver}</a>')
         link.setObjectName("infoVersion")
@@ -2314,7 +2321,7 @@ class KitWindow(MainWindow):
             lay.addWidget(lab)
         lay.addSpacing(4)
         for k, v in (("Media downloaded", str(count)),
-                     ("Total size", human_size(int(s.value("stats/bytes", 0))))):
+                     ("Total size", human_size(stored_number(s, "stats/bytes")))):
             r = QHBoxLayout()
             r.setSpacing(12)
             a, b = QLabel(k), QLabel(v)
@@ -2550,7 +2557,7 @@ class KitWindow(MainWindow):
                 return False
             s.setValue("welcome/shown", True)
             s.sync()
-            if int(s.value("stats/count", 0)) > 0:      # used before this version: not new
+            if stored_number(s, "stats/count") > 0:      # used before this version: not new
                 return False
         self.welcome = self._crt_card(
             (("THANK YOU", "head"), ("for downloading", ""), ("VERY RARE GRABBER", "head"),

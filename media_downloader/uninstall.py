@@ -34,7 +34,8 @@ def looks_like_install(root: str) -> bool:
     if root.endswith(".app") and os.path.isdir(os.path.join(root, "Contents", "MacOS")):
         return True
     if getattr(sys, "frozen", False):
-        return any(os.path.isfile(os.path.join(root, n)) for n in (APP_EXE, APP_EXE + ".exe"))
+        # _internal: the app's own folder, not a shared one the program was moved into
+        return os.path.isdir(os.path.join(root, "_internal")) and any(os.path.isfile(os.path.join(root, n)) for n in (APP_EXE, APP_EXE + ".exe"))
     return (os.path.isfile(os.path.join(root, "main.py"))
             and os.path.isfile(os.path.join(root, "media_downloader", "core.py")))
 
@@ -60,9 +61,10 @@ def schedule_removal(root: str, pid: int | None = None, verify: bool = True) -> 
     if os.name == "nt":
         script = os.path.join(tempfile.gettempdir(), f"vrg_uninstall_{pid}.bat")
         sys32 = r"%SystemRoot%\System32"
-        with open(script, "w", encoding="mbcs", errors="replace") as f:
+        with open(script, "w", encoding="utf-8") as f:
             f.write(
                 "@echo off\r\n"
+                "%SystemRoot%\\System32\\chcp.com 65001 >nul\r\n"     # accents in the user's folder name
                 # wait for the app to exit (full paths: Git's find.exe etc. must not be used;
                 # ping instead of timeout, which fails without a console)
                 ":wait\r\n"
