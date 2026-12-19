@@ -8,6 +8,6 @@ Save videos and music from YouTube, X and Instagram.
 
 <img src="screenshot.png" width="460" alt="Very Rare Grabber">
 
-<sub><a href="https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-linux.zip">Linux</a> · <a href="https://github.com/1600miai-cmyk/very-rare-grabber/releases/download/v1.0.1/VeryRareGrabber-macos.dmg">macOS (1.0.1)</a> · <a href="https://github.com/1600miai-cmyk/rare-launcher">Rare Launcher</a><br>Only save what you have the right to save.</sub>
+<sub><a href="https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-linux.zip">Linux</a> · <a href="https://github.com/1600miai-cmyk/very-rare-grabber/releases/latest/download/VeryRareGrabber-macos.dmg">macOS</a> · <a href="https://github.com/1600miai-cmyk/rare-launcher">Rare Launcher</a><br>Only save what you have the right to save.</sub>
 
 </div>
