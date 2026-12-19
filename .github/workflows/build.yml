@@ -153,6 +153,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           $ver = python -c "import media_downloader as m; print(m.__version__)"
+          if (!$ver) { throw "No version found" }
           ./rare-launcher/tools/wrap.ps1 very-rare-grabber $ver dist/VeryRareGrabber-Setup.exe media_downloader/icon.ico
       - name: Windows install, reinstall, update and uninstall check
         if: runner.os == 'Windows'
