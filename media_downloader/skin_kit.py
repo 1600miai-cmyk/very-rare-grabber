@@ -108,10 +108,10 @@ def load_pixel_font() -> str:
     return main or spare or "Monospace"
 
 
-TITLE_TEXT = "VERY RARE GRABBER"
-TITLE_SPACING = 2                  # px between letters: the title spans what it used to
+TITLE_TEXT = "RARE GRABBER"
+TITLE_SPACING = 2                  # px between letters
 TITLE_FACE = "glass"               # "glass" (Glass TTY VT220, like the rest) or "rarecrt"
-TITLE_GLASS_PX, TITLE_GLASS_SPACING = 28, 6   # 17 letters x (14 + 6) px: as wide as before
+TITLE_GLASS_PX, TITLE_GLASS_SPACING = 28, 6   # 14 + 6 px per letter
 TITLE_BANNER_PX, TITLE_BANNER_SPACING = 25, 5   # the reverse-video title banner
 TITLE_PX = 22                      # Rare CRT (the artist's own title face): 13 px advance at 16 px
 # title phosphor + halo per theme, from the font pack (halo alpha as in its CSS)
@@ -2560,7 +2560,7 @@ class KitWindow(MainWindow):
             if stored_number(s, "stats/count") > 0:      # used before this version: not new
                 return False
         self.welcome = self._crt_card(
-            (("THANK YOU", "head"), ("for downloading", ""), ("VERY RARE GRABBER", "head"),
+            (("THANK YOU", "head"), ("for downloading", ""), ("RARE GRABBER", "head"),
              ("have fun <3", "")), "OK")
         return True
 

@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"Very Rare Grabber {__version__}")
+        self.setWindowTitle(f"Rare Grabber {__version__}")
         self.resize(900, 640)
         self.settings = QSettings("VeryRareGrabber", "VeryRareGrabber")
         self.queue: list[tuple[int, Job]] = []
@@ -281,7 +281,7 @@ class MainWindow(QMainWindow):
                                 f"Can't uninstall automatically from:\n{root}\n\nDelete that folder yourself.")
             return
         ans = QMessageBox.question(
-            self, "Uninstall Very Rare Grabber",
+            self, "Uninstall Rare Grabber",
             "This closes the app and deletes it from your computer:\n\n"
             f"{root}\n\nYour downloaded files are NOT deleted. Continue?",
             QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
@@ -637,7 +637,7 @@ def main():
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
             Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
-    app.setApplicationName("Very Rare Grabber")
+    app.setApplicationName("Rare Grabber")
     icon_path = os.path.join(os.path.dirname(__file__), "icon.png")
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))

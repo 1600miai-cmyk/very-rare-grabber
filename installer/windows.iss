@@ -1,4 +1,4 @@
-; Windows installer for Very Rare Grabber (built by GitHub Actions with Inno Setup).
+; Windows installer for Rare Grabber (built by GitHub Actions with Inno Setup).
 ; Installs for the current user only (no admin prompt), so the in-app Update button can
 ; replace the app's files later.
 #ifndef AppVersion
@@ -7,18 +7,18 @@
 
 [Setup]
 AppId={{6E0B7C1A-3F5D-4B8E-9C2A-7D1F0E4A5B66}
-AppName=Very Rare Grabber
+AppName=Rare Grabber
 AppVersion={#AppVersion}
 AppPublisher=Very Rare
 AppPublisherURL=https://github.com/1600miai-cmyk/very-rare-grabber
 AppSupportURL=https://github.com/1600miai-cmyk/very-rare-grabber
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=Very Rare
-VersionInfoDescription=Very Rare Grabber Setup
-VersionInfoProductName=Very Rare Grabber
+VersionInfoDescription=Rare Grabber Setup
+VersionInfoProductName=Rare Grabber
 VersionInfoCopyright=Very Rare
 DefaultDirName={localappdata}\Programs\VeryRareGrabber
-DefaultGroupName=Very Rare Grabber
+DefaultGroupName=Rare Grabber
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 PrivilegesRequired=lowest
@@ -27,6 +27,7 @@ OutputBaseFilename=VeryRareGrabber-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+UninstallDisplayName=Rare Grabber
 UninstallDisplayIcon={app}\VeryRareGrabber.exe
 SetupIconFile=..\media_downloader\icon.ico
 CloseApplications=force
@@ -39,15 +40,20 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "..\dist\VeryRareGrabber\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; the shortcuts had another name up to 2.1.1
+Type: files; Name: "{userprograms}\Very Rare Grabber.lnk"
+Type: files; Name: "{userdesktop}\Very Rare Grabber.lnk"
+
 [Icons]
-Name: "{userprograms}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"
-Name: "{userdesktop}\Very Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon; Check: FirstInstall
+Name: "{userprograms}\Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"
+Name: "{userdesktop}\Rare Grabber"; Filename: "{app}\VeryRareGrabber.exe"; Tasks: desktopicon; Check: WantsDesktopIcon
 
 [Run]
 ; Windows keeps old icons in a cache keyed by the file path: rebuild it so the shortcuts,
 ; Start menu and taskbar pick up the new icon right away (also during silent updates)
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden nowait skipifdoesntexist
-Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Very Rare Grabber"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\VeryRareGrabber.exe"; Description: "Start Rare Grabber"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; the in-app Update runs this Setup silently with /FROMAPP=1: open the updated app at the end
 Filename: "{app}\VeryRareGrabber.exe"; Flags: nowait runasoriginaluser; Check: FromApp
 
@@ -60,18 +66,19 @@ Type: filesandordirs; Name: "{app}"
 
 [Code]
 var
-  AlreadyThere: Boolean;
+  AlreadyThere, OldDesktopIcon: Boolean;
 
-// An update must not bring back a desktop shortcut the user deleted.
+// An update must not bring back a desktop shortcut the user deleted, only rename the old one.
 function InitializeSetup(): Boolean;
 begin
   AlreadyThere := FileExists(ExpandConstant('{localappdata}\Programs\VeryRareGrabber\VeryRareGrabber.exe'));
+  OldDesktopIcon := FileExists(ExpandConstant('{userdesktop}\Very Rare Grabber.lnk'));
   Result := True;
 end;
 
-function FirstInstall(): Boolean;
+function WantsDesktopIcon(): Boolean;
 begin
-  Result := not AlreadyThere;
+  Result := OldDesktopIcon or not AlreadyThere;
 end;
 
 // Started by the app itself (Update / Uninstall buttons): the app is closing on its own,
