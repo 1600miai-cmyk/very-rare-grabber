@@ -194,7 +194,8 @@ def test_kit_display_shows_thumbnail_only_while_downloading(server, tmp_path):
 
 def test_kit_launch_shows_finished_window_then_powers_on_screen():
     app = QApplication.instance() or QApplication([])
-    from media_downloader.skin_kit import CRTPowerOn, KitWindow, launch
+    from media_downloader.kit_screen import CRTPowerOn
+    from media_downloader.skin_kit import KitWindow, launch
     w = launch(app, KitWindow)
     import sys
     assert "yt_dlp" in sys.modules            # engine was ready before the window appeared
@@ -217,7 +218,7 @@ def test_kit_status_while_downloading(server, tmp_path):
 
 
 def test_kit_goodbye_animation_shape():
-    from media_downloader.skin_kit import Goodbye
+    from media_downloader.kit_motion import Goodbye
     seq = [Goodbye.scale_at(t / 50) for t in range(51)]
     assert seq[0] == 1.0 and seq[-1] == 0.0       # full size to gone, no fade
     assert 1.0 < max(seq) < 1.05                  # eases back a hair first
@@ -225,7 +226,7 @@ def test_kit_goodbye_animation_shape():
 
 
 def test_kit_hello_animation_shape():
-    from media_downloader.skin_kit import Hello
+    from media_downloader.kit_motion import Hello
     seq = [Hello.scale_at(t / 50) for t in range(51)]
     assert seq[0] == 0.0 and abs(seq[-1] - 1.0) < 1e-9   # grows from nothing to full size
     assert 1.0 < max(seq) < 1.05                         # a soft spring, then settles
@@ -419,7 +420,7 @@ def test_kit_welcome_once():
 
 
 def test_swoop_curve():
-    from media_downloader.skin_kit import Swoop
+    from media_downloader.kit_motion import Swoop
     assert Swoop.state_at(0, False) == (1.0, 0.0)
     k, dy = Swoop.state_at(1, False)
     assert k == 0 and dy == Swoop.DROP                   # shrinks away, down toward the taskbar
@@ -453,14 +454,14 @@ def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
     """Each theme builds from its own art, its display outline fits its shell, and a real
     download runs through to COMPLETED !"""
     app = QApplication.instance() or QApplication([])
-    from media_downloader import skin_kit
+    from media_downloader import kit_theme, skin_kit
     monkeypatch.setattr(skin_kit.KitWindow, "theme_override", theme)
     w = _kit(app)
     try:
-        assert w.theme == theme and skin_kit.THEME == theme
-        assert skin_kit.ART_DIR.endswith(theme.lower()) or theme == "Default"
-        assert skin_kit.EATING.startswith(skin_kit.THEME_NAMES[theme])
-        box = skin_kit.SCREEN.boundingRect()
+        assert w.theme == theme and kit_theme.THEME == theme
+        assert kit_theme.ART_DIR.endswith(theme.lower()) or theme == "Default"
+        assert kit_theme.EATING.startswith(kit_theme.THEME_NAMES[theme])
+        box = kit_theme.SCREEN.boundingRect()
         assert 85 < box.left() < 130 and 160 < box.top() < 200 and 590 < box.right() < 650
         for b in (w.min_btn, w.close_btn, w.info_btn, w.stats_btn):
             assert not b._pm.isNull()
@@ -471,9 +472,9 @@ def test_kit_themes_work(theme, server, tmp_path, monkeypatch):
         w.url_edit.setText(server)
         w.download_btn.click()
         _wait(app, lambda: not w.busy)
-        assert w.name_label.text() == skin_kit.DONE
+        assert w.name_label.text() == kit_theme.DONE
     finally:
-        skin_kit.set_theme("Default")
+        kit_theme.set_theme("Default")
         _reset(w.settings)
         w.close()
 
@@ -506,7 +507,7 @@ def test_closing_the_window_ends_the_app():
     """The closing motion hides the window before it closes: the app must still end, not stay
     in memory without a window."""
     from PySide6.QtCore import QTimer
-    from media_downloader.skin_kit import Goodbye
+    from media_downloader.kit_motion import Goodbye
     app = QApplication.instance() or QApplication([])
     w = _kit(app)
     w._goodbye = Goodbye(w, w._finish_close)
@@ -529,7 +530,7 @@ def test_kit_card_stays_above_hovered_buttons():
     app.processEvents()
     kids = w.canvas.children()
     assert kids.index(card) > kids.index(w.download_btn)
-    from media_downloader.skin_kit import SCREEN
+    from media_downloader.kit_theme import SCREEN
     c = SCREEN.boundingRect().center()
     assert abs(card.geometry().center().x() - c.x()) <= 2 and abs(card.geometry().center().y() - c.y()) <= 2
     _done(w, app)
@@ -538,7 +539,7 @@ def test_kit_card_stays_above_hovered_buttons():
 def test_kit_popups_have_round_see_through_corners():
     """Popups paint their own rounded panel on a see-through window: no square black corners."""
     from PySide6.QtCore import Qt
-    from media_downloader.skin_kit import KitPopup
+    from media_downloader.kit_widgets import KitPopup
     app = QApplication.instance() or QApplication([])
     w = _kit(app)
     d, _lay = w._popup("Info")
