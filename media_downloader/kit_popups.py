@@ -72,7 +72,7 @@ class Popups:
         s = self.settings
         count = stored_number(s, "stats/count")
         ver = f"v{__version__}"
-        link = QLabel(f'<a href="{self.REPO_URL}" style="color:{T['hi']}; text-decoration:underline;">{ver}</a>')
+        link = QLabel(f'<a href="{self.REPO_URL}" style="color:{T["hi"]}; text-decoration:underline;">{ver}</a>')
         link.setObjectName("infoVersion")
         link.setTextFormat(Qt.RichText)
         link.setOpenExternalLinks(True)
