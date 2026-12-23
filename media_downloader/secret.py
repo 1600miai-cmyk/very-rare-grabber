@@ -16,7 +16,7 @@ import threading
 import time
 
 from . import sound
-from .core import find_ffmpeg
+from .core import _no_window_kwargs, find_ffmpeg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -25,13 +25,9 @@ def movie_path() -> str:
     return os.path.join(HERE, "media", "saturn.mp4")
 
 
-def _no_window() -> dict:
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-
-
 def probe(ff: str, path: str) -> tuple[int, int, float]:
     out = subprocess.run([ff, "-hide_banner", "-i", path], capture_output=True, text=True,
-                         errors="replace", **_no_window()).stderr
+                         errors="replace", **_no_window_kwargs()).stderr
     m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", out)
     fps = re.search(r"([\d.]+) fps", out)
     w, h = (int(m[1]), int(m[2])) if m else (480, 360)
@@ -77,7 +73,7 @@ class MoviePlayer:
         os.close(fd)
         self._extra.append(part)
         subprocess.run([self._ff, "-v", "error", "-y", "-ss", f"{pos + 0.15:.3f}", "-i", self._wav,
-                        "-af", f"volume={self.volume * MUSIC:.3f}", part], stdin=subprocess.DEVNULL, **_no_window())
+                        "-af", f"volume={self.volume * MUSIC:.3f}", part], stdin=subprocess.DEVNULL, **_no_window_kwargs())
         if not self._stop.is_set():
             sound.stop()
             sound.play_file(part)
@@ -103,21 +99,21 @@ class MoviePlayer:
             os.close(fd)
             self._ff = ff
             subprocess.run([ff, "-v", "error", "-y", "-i", self.path, "-vn", "-ac", "2", "-ar", "44100",
-                            self._wav], stdin=subprocess.DEVNULL, **_no_window())
+                            self._wav], stdin=subprocess.DEVNULL, **_no_window_kwargs())
             first = self._wav
             if sys.platform != "win32":
                 fd, first = tempfile.mkstemp(prefix="vrg_saturn_", suffix=".wav")
                 os.close(fd)
                 self._extra.append(first)
                 subprocess.run([ff, "-v", "error", "-y", "-i", self._wav, "-af", f"volume={self.volume * MUSIC:.3f}",
-                                first], stdin=subprocess.DEVNULL, **_no_window())
+                                first], stdin=subprocess.DEVNULL, **_no_window_kwargs())
             if self._stop.is_set():
                 return
             self._proc = subprocess.Popen(
                 [ff, "-v", "error", "-i", self.path, "-an", "-vf", f"scale={w}:{h}",
                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                bufsize=w * h * 3 * 4, **_no_window())
+                bufsize=w * h * 3 * 4, **_no_window_kwargs())
             size = w * h * 3
             sound.set_win_volume(self.volume * MUSIC)
             sound.play_file(first)

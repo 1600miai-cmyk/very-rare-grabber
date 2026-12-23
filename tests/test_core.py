@@ -1,10 +1,6 @@
-import sys
 """Offline tests: option building + full download/convert pipeline against a local HTTP server."""
-import functools
-import http.server
 import os
-import subprocess
-import threading
+import sys
 
 import pytest
 

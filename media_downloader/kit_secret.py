@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from . import kit_theme as kt
 from .kit_screen import CRTPowerOn
+from .secret import MoviePlayer, movie_path
 
 
 class SecretMovie:
@@ -23,7 +24,7 @@ class SecretMovie:
 
     def _screen_widgets(self):
         box = kt.SCREEN.boundingRect().toRect()
-        skip = (self.crt, self.min_btn, self.close_btn, self.queue_btn, self.stats_btn)
+        skip = (self.crt, self.min_btn, self.close_btn, self.info_btn, self.stats_btn)
         return [c for c in self.canvas.children()
                 if isinstance(c, QWidget) and c.isVisible() and c not in skip
                 and not isinstance(c, CRTPowerOn) and box.intersects(c.geometry())]
@@ -43,7 +44,6 @@ class SecretMovie:
         off.start()
 
     def _secret_start(self):
-        from .secret import MoviePlayer, movie_path
         if not os.path.isfile(movie_path()):
             return
         self._secret = True

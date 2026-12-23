@@ -1,17 +1,20 @@
-"""The window's popups (Info, Settings, questions, queue) and the cards on its display."""
+"""The window's popups (Info, Settings, questions) and the cards on its display."""
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
+import uuid
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QSlider,
     QVBoxLayout,
 )
 
-from . import kit_theme as kt, sound
-from .gui import COL_FORMAT, COL_STATUS, COL_TITLE, stored_number
+from . import __version__, kit_theme as kt, sound
+from .gui import SIZES, app_size, relaunch_command, stored_number
 from .kit_theme import T, THEME_DIRS, human_size, kit_css, scale_css
 from .kit_widgets import KitCombo, KitPopup, NotchSlider, WelcomeBox
 
@@ -62,46 +65,14 @@ class Popups:
         b_no.setFocus()
         return d.exec() == QDialog.Accepted
 
-    def _show_queue(self):
-        d, lay = self._popup("Queue")
-        lst = QListWidget()
-        lst.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        lst.setTextElideMode(Qt.ElideMiddle)
-        lst.setSpacing(2)
-        for r in range(self.table.rowCount()):
-            t, f, st = (self.table.item(r, c) for c in (COL_TITLE, COL_FORMAT, COL_STATUS))
-            it = QListWidgetItem(f"{t.text()}\n   {f.text()}  ·  {st.text()}")
-            it.setToolTip(t.toolTip() or t.text())
-            it.setData(Qt.UserRole, r)
-            lst.addItem(it)
-        if not lst.count():
-            lst.addItem("Nothing yet")
-        lst.itemDoubleClicked.connect(lambda it: self._on_row_double_clicked(it.data(Qt.UserRole) or 0, 0))
-        lst.setToolTip("Double-click a finished download to show the file")
-        lay.addWidget(lst)
-        row = QHBoxLayout()
-        clear = QPushButton("Clear")
-        clear.setEnabled(not (self.busy or self.queue) and self.table.rowCount() > 0)
-        clear.clicked.connect(lambda: (self._clear_finished(), d.accept()))
-        close = QPushButton("Close")
-        close.clicked.connect(d.accept)
-        row.addWidget(clear)
-        row.addStretch(1)
-        row.addWidget(close)
-        lay.addLayout(row)
-        d.resize(round(380 * self._pop_k), round(210 * self._pop_k))
-        self._center_popup(d)
-        d.exec()
-
     REPO_URL = "https://github.com/1600miai-cmyk/very-rare-grabber"
 
     def _show_info(self):
-        from . import __version__
         d, lay = self._popup("Info")
         s = self.settings
         count = stored_number(s, "stats/count")
         ver = f"v{__version__}"
-        link = QLabel(f'<a href="{self.REPO_URL}" style="color:{kt.PHOS_HI}; text-decoration:underline;">{ver}</a>')
+        link = QLabel(f'<a href="{self.REPO_URL}" style="color:{T['hi']}; text-decoration:underline;">{ver}</a>')
         link.setObjectName("infoVersion")
         link.setTextFormat(Qt.RichText)
         link.setOpenExternalLinks(True)
@@ -119,17 +90,16 @@ class Popups:
             r = QHBoxLayout()
             r.setSpacing(12)
             a, b = QLabel(k), QLabel(v)
-            a.setStyleSheet(f"color: {kt.PHOS_DIM};")
+            a.setStyleSheet(f"color: {T['dim']};")
             r.addWidget(a)
             r.addStretch(1)
             r.addWidget(b)
             lay.addLayout(r)
         # how many computers have the app right now: asked again every time Info opens
-        from . import users
         r = QHBoxLayout()
         r.setSpacing(12)
         a, active = QLabel("ACTIVE USERS"), QLabel("…")
-        a.setStyleSheet(f"color: {kt.PHOS_DIM};")
+        a.setStyleSheet(f"color: {T['dim']};")
         active.setObjectName("activeUsers")
         r.addWidget(a)
         r.addStretch(1)
@@ -141,6 +111,7 @@ class Popups:
                 active.setText(f"{n:,}".replace(",", " ") if isinstance(n, int) else "…")
             except RuntimeError:        # Info already closed
                 pass
+        from . import users         # loads the network modules: only when Info opens
         if users.enabled():
             self._run_bg(users.hello, got)
         close = QPushButton("Close")
@@ -154,14 +125,13 @@ class Popups:
     THEMES = tuple(THEME_DIRS)
 
     def _show_settings(self):
-        from .gui import SIZES, app_size
         d, lay = self._popup("Settings")
         k = self._pop_k
         s = self.settings
         start = app_size()
         row = QHBoxLayout()
         cap = QLabel("Size")
-        cap.setStyleSheet(f"color: {kt.PHOS_DIM};")
+        cap.setStyleSheet(f"color: {T['dim']};")
         value = QLabel(f"{start}%")
         value.setObjectName("sizeValue")
         row.addWidget(cap)
@@ -202,7 +172,7 @@ class Popups:
         lay.addSpacing(round(6 * k))
         trow = QHBoxLayout()
         tcap = QLabel("Theme")
-        tcap.setStyleSheet(f"color: {kt.PHOS_DIM};")
+        tcap.setStyleSheet(f"color: {T['dim']};")
         theme = KitCombo()
         theme.setObjectName("theme")
         theme.setAccessibleName("Theme")
@@ -248,7 +218,6 @@ class Popups:
             d.exec()
 
     def _apply_settings(self, size: int, theme: str, reopen: bool = False):
-        from .gui import app_size
         s = self.settings
         s.setValue("ui/theme", theme)
         before = app_size()
@@ -264,10 +233,6 @@ class Popups:
     def _relaunch(self, reopen: bool = False):
         """Start a fresh copy at the new size where this one is. This one stays on screen
         until the new one is up, then goes away at once: it looks like a resize."""
-        import subprocess
-        import sys
-        import uuid
-        from .gui import relaunch_command
         c = self.geometry().center()
         r = self.devicePixelRatioF()
         token = uuid.uuid4().hex

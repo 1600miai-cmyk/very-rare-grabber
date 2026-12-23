@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import queue
+import threading
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton
@@ -14,9 +16,7 @@ class Updates:
 
     def _run_bg(self, fn, done):
         """Run fn() on a thread; call done(result, error) back on the GUI thread."""
-        import queue as _q
-        import threading
-        box: _q.Queue = _q.Queue()
+        box: queue.Queue = queue.Queue()
 
         def work():
             try:
@@ -27,7 +27,7 @@ class Updates:
         def poll():
             try:
                 res, err = box.get_nowait()
-            except _q.Empty:
+            except queue.Empty:
                 return
             timer.stop()
             timer.deleteLater()
@@ -84,10 +84,7 @@ class Updates:
 
         def tick():
             if prog["total"]:
-                pct = 100 * prog["done"] / prog["total"]
-                self.bar.setValue(pct)
-                self.percent_label.setText(f"{pct:.0f}%")
-            self.size_label.setText(f"{prog['done'] / 1e6:.1f} MB")
+                self.bar.setValue(100 * prog["done"] / prog["total"])
 
         ticker = QTimer(self)
         ticker.timeout.connect(tick)
