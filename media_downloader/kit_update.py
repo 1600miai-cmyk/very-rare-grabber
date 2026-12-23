@@ -123,10 +123,10 @@ class Updates:
 
     def greet_after_update(self) -> bool:
         """First start after an in-app update: the disc sound and a green "UPDATED !"."""
-        from .updater import current_label
         before = self.settings.value("update/from", "")
         if not before:
             return False
+        from .updater import current_label     # loads the network modules: only when needed
         self.settings.remove("update/from")
         self.settings.sync()
         if before == current_label():          # the update didn't take: stay quiet
