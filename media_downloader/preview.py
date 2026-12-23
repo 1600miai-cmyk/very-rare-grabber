@@ -101,21 +101,19 @@ class Previewer:
         except Exception:  # noqa: BLE001  previews fail quietly; downloads still work
             return
 
-    def _pump(self, cmd: list[str], gen: int) -> bool:
-        """Run ffmpeg, forward frames. False if stopped, or if it produced nothing."""
+    def _pump(self, cmd: list[str], gen: int):
+        """Run ffmpeg and forward its frames until it ends or this preview is replaced."""
         with self._lock:
             if not self._alive(gen):
-                return False
+                return
             self._proc = proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                                  **_no_window_kwargs())
         size = self.w * self.h * 3
-        frames = 0
         try:
             while self._alive(gen):
                 buf = proc.stdout.read(size)
                 if len(buf) < size:
                     break
-                frames += 1
                 with self._lock:
                     if not self._alive(gen):
                         break
@@ -124,4 +122,3 @@ class Previewer:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
-        return frames > 0 and self._alive(gen)
