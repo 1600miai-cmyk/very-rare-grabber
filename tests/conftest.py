@@ -1,12 +1,29 @@
 import functools
 import http.server
 import os
-os.environ.setdefault("VRG_MUTE", "1")
-os.environ.setdefault("VRG_USERS_URL", "")   # never count test runs
 import subprocess
+import tempfile
 import threading
 
 import pytest
+
+os.environ.setdefault("VRG_MUTE", "1")
+os.environ.setdefault("VRG_USERS_URL", "")   # never count test runs
+# The tests clear the app's settings, and the uninstall script deletes its shortcuts: both must
+# land in a throw-away folder, never on the real ones of the person running the tests.
+_HOME = tempfile.mkdtemp(prefix="vrg_tests_")
+for _name in ("HOME", "USERPROFILE", "APPDATA"):
+    os.environ[_name] = _HOME
+try:
+    from PySide6 import QtCore
+except ImportError:
+    pass
+else:
+    class _TestSettings(QtCore.QSettings):
+        def __init__(self, organization: str, application: str):
+            super().__init__(self.Format.IniFormat, self.Scope.UserScope, organization, application)
+    QtCore.QSettings.setPath(QtCore.QSettings.Format.IniFormat, QtCore.QSettings.Scope.UserScope, _HOME)
+    QtCore.QSettings = _TestSettings
 
 from media_downloader.core import find_ffmpeg
 
