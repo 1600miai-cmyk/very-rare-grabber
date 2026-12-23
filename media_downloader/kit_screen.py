@@ -43,7 +43,11 @@ class CRTOverlay(QWidget):
         self._cache: QPixmap | None = None
         # idle life on a switched-on tube: text bleed, a slow refresh band, a faint flicker
         self._bleed: QPixmap | None = None
+        self._bloom: QPixmap | None = None
+        self._seen: QImage | None = None        # what the display showed when they were made
         self._bleed_at = 0.0
+        self._flick = 3
+        self._sig = None                        # what the controls looked like at the last tick
         self._grabbing = False
         self.skip: list[QWidget] = []   # fast-moving parts (progress bar) left out of the bleed
         self.still = False          # secret movie: no bleed/bloom (it left ghost frames)
@@ -58,6 +62,9 @@ class CRTOverlay(QWidget):
         """Take a fresh look at the display on the next tick (its text just changed)."""
         self._bleed_at = 0.0
 
+    def clear_bleed(self):
+        self._bleed = self._bloom = self._seen = None
+
     IDLE_BAND_S = 7.0       # seconds for the refresh band to roll top to bottom
     BLEED_EVERY = 0.9       # seconds between fresh looks at what's on screen
 
@@ -71,16 +78,16 @@ class CRTOverlay(QWidget):
         if self._born is None:
             self._born = now
         sig = self._layout_sig()
-        if sig != getattr(self, "_sig", None):  # something appeared, moved or went away:
+        if sig != self._sig:  # something appeared, moved or went away:
             self._sig = sig                     # look again now, never glow a stale picture
             self._bleed_at = 0.0
         if self.still:
-            if self._bleed is not None or getattr(self, "_bloom", None) is not None:
-                self._bleed = self._bloom = None
+            if self._bleed is not None:
+                self.clear_bleed()
                 self.update()
         elif now - self._bleed_at > self.BLEED_EVERY:
             self._bleed_at = now
-            self._bleed = self._grab_bleed()
+            self._grab_bleed()
             self._flick = self._flicker(now - self._born)
             self.update()               # the whole glass, about once a second
             return
@@ -91,9 +98,6 @@ class CRTOverlay(QWidget):
             self.update(band)
 
     def _layout_sig(self):
-        parent = self.parentWidget()
-        if parent is None:
-            return None
         # what each control shows, too (a new format, typed text, a status, a hover): the
         # glow is redone on the next tick, so old text never glows under the new one
         def look(c):
@@ -107,7 +111,7 @@ class CRTOverlay(QWidget):
                 return c.text(), c.isEnabled(), c.isDown(), round(getattr(c, "_amt", 0.0), 2), \
                     round(getattr(c, "_pink", 0.0), 2)
             return None
-        return tuple((id(c), c.isVisible(), c.geometry().getRect(), look(c)) for c in parent.children()
+        return tuple((id(c), c.isVisible(), c.geometry().getRect(), look(c)) for c in self.parentWidget().children()
                      if isinstance(c, QWidget) and c is not self and c not in self.skip)
 
     def _band_y(self, t: float) -> float:
@@ -117,12 +121,10 @@ class CRTOverlay(QWidget):
     def _flicker(t: float) -> int:
         return max(0, round(3 + 2 * math.sin(t * 7.3) + 1.5 * math.sin(t * 17.9)))
 
-    def _grab_bleed(self) -> QPixmap | None:
+    def _grab_bleed(self):
         """What the display shows right now, turned into phosphor bleed: a soft glow plus a
         red ghost to the right and a blue one to the left, like light spilling on old glass."""
         parent = self.parentWidget()
-        if parent is None:
-            return None
         dpr = self.devicePixelRatioF()
         W, H = round(self.width() * dpr), round(self.height() * dpr)
         src = QPixmap(W, H)
@@ -137,6 +139,10 @@ class CRTOverlay(QWidget):
             parent.render(src, QPoint(), region, QWidget.DrawChildren)
         finally:
             self._grabbing = False
+        seen = src.toImage()
+        if seen == self._seen:          # nothing changed: the glow is still right
+            return
+        self._seen = seen
         w, h = self.width(), self.height()
         # bright pass: multiply the picture by itself twice, so the dark tube drops to ~black
         # and only text, outlines and lit pixels are left to bleed
@@ -185,7 +191,7 @@ class CRTOverlay(QWidget):
             q.drawPixmap(QPointF(0, dy), src)
         q.end()
         self._bloom = self._inside(bloom, dpr)
-        return self._inside(out, dpr)
+        self._bleed = self._inside(out, dpr)
 
     def _inside(self, out: QPixmap, dpr: float) -> QPixmap:
         """Keep a layer inside the mouth and off the shell art."""
@@ -220,7 +226,7 @@ class CRTOverlay(QWidget):
         g.setColorAt(1, QColor(220, 235, 255, 0))
         p.fillRect(QRectF(0, y - 60, w, 120), g)
         # a breath of flicker, a few levels at most (changes with each full refresh)
-        p.fillRect(QRectF(0, 0, w, h), QColor(230, 240, 255, getattr(self, "_flick", 3)))
+        p.fillRect(QRectF(0, 0, w, h), QColor(230, 240, 255, self._flick))
         p.restore()
 
     def _render(self, dpr: float) -> QPixmap:
@@ -289,12 +295,9 @@ class CRTOverlay(QWidget):
     def _under_art(self, p: QPainter, dpr: float):
         """Wipe the glass off wherever the shell art covers the display (a fringe tip that
         hangs over the edge, the soft inner shadow), so the art always reads on top."""
-        side = round(SIZE * dpr)
-        shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        shell.setDevicePixelRatio(dpr)
         p.setClipping(False)
         p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
-        p.drawPixmap(-self.x(), -self.y(), shell)
+        p.drawPixmap(-self.x(), -self.y(), self.parentWidget().shell(dpr))
 
     def paintEvent(self, _ev):
         dpr = self.devicePixelRatioF()
@@ -306,7 +309,7 @@ class CRTOverlay(QWidget):
         if not kt.OLED:
             self._paint_idle(p)
         p.drawPixmap(0, 0, self._cache)
-        if not kt.OLED and getattr(self, "_bloom", None) is not None:
+        if not kt.OLED and self._bloom is not None:
             p.setOpacity(0.3)
             p.setCompositionMode(QPainter.CompositionMode_Screen)
             p.drawPixmap(0, 0, self._bloom)
@@ -321,7 +324,7 @@ class KitCanvas(QWidget):
         self.setFixedSize(SIZE, SIZE)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_NoSystemBackground)
-        self._src = kit_pixmap("shell")
+        self._shell: QPixmap | None = None
         self._cache: QPixmap | None = None
         self.video: QImage | None = None        # current preview frame or thumbnail
         self.title_font = None          # set by the window once the pixel font is loaded
@@ -339,11 +342,17 @@ class KitCanvas(QWidget):
         for crt in self.findChildren(CRTOverlay):
             crt.refresh()               # the glow follows the new picture at once (no ghost)
 
+    def shell(self, dpr: float) -> QPixmap:
+        """The shell drawing at window size, scaled once for everything that paints with it."""
+        if self._shell is None or self._shell.devicePixelRatio() != dpr:
+            side = round(SIZE * dpr)
+            self._shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            self._shell.setDevicePixelRatio(dpr)
+        return self._shell
+
     def _render_static(self, dpr: float) -> QPixmap:
-        """Shell + lit tube + title, painted once (every repaint after that is one blit)."""
+        """Shell + lit tube, painted once (every repaint after that is one blit)."""
         side = round(SIZE * dpr)
-        shell = self._src.scaled(side, side, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        shell.setDevicePixelRatio(dpr)
         pm = QPixmap(side, side)
         pm.setDevicePixelRatio(dpr)
         pm.fill(Qt.transparent)
@@ -359,7 +368,7 @@ class KitCanvas(QWidget):
         p.restore()
         # the shell goes on top: its see-through mouth shows the tube, and its soft inner
         # shadow falls over the tube's edge
-        p.drawPixmap(0, 0, shell)
+        p.drawPixmap(0, 0, self.shell(dpr))
         p.end()
         return pm
 
@@ -519,16 +528,6 @@ class CRTPowerOn(QWidget):
             if done:
                 done()
 
-    def _art(self, dpr: float) -> QPixmap:
-        """The shell, at this widget's offset: wiped out of every frame so the dark glass
-        and the flash stay inside the mouth, under the fringe and the rim."""
-        if getattr(self, "_shell", None) is None or self._shell.devicePixelRatio() != dpr:
-            side = round(SIZE * dpr)
-            self._shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
-                                                     Qt.SmoothTransformation)
-            self._shell.setDevicePixelRatio(dpr)
-        return self._shell
-
     def paintEvent(self, _ev):
         w, h = self.width(), self.height()
         dpr = self.devicePixelRatioF()
@@ -540,8 +539,10 @@ class CRTPowerOn(QWidget):
         p.setClipPath(self._path)
         self._paint_frame(p, w, h)
         p.setClipping(False)
+        # the shell is wiped out of every frame, so the dark glass and the flash stay inside
+        # the mouth, under the fringe and the rim
         p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
-        p.drawPixmap(-self.x(), -self.y(), self._art(dpr))
+        p.drawPixmap(-self.x(), -self.y(), self.parentWidget().shell(dpr))
         p.end()
         p = QPainter(self)
         p.drawPixmap(0, 0, frame)

@@ -60,7 +60,7 @@ class SecretMovie:
             self._movie_ended = False
             self._movie_frame = None
             self.crt.still = True
-            self.crt._bleed = self.crt._bloom = None
+            self.crt.clear_bleed()
             self._secret_x.show()
             self._secret_x.raise_()
             self._secret_vol.show()
@@ -106,7 +106,7 @@ class SecretMovie:
         def back():
             self.canvas.set_movie(None)
             self.crt.still = False
-            self.crt._bleed = self.crt._bloom = None
+            self.crt.clear_bleed()
             self.crt.refresh()
             for wdg in getattr(self, "_secret_hidden", []):
                 wdg.show()

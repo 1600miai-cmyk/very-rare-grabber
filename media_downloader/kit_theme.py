@@ -9,7 +9,7 @@ import json
 import os
 
 from PySide6.QtCore import QPointF, QSettings
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainterPath, QPixmap
 
 KIT = os.path.join(os.path.dirname(__file__), "kit")
 ART = 1254                      # the kit is drawn on a 1254 x 1254 square
@@ -172,7 +172,7 @@ def kit_pixmap(name: str) -> QPixmap:
     path = os.path.join(ART_DIR, name + ".png")
     if not os.path.exists(path):
         path = os.path.join(KIT, name + ".png")
-    return QPixmap(path)
+    return QPixmap.fromImage(QImage(path))     # not QPixmap(path): Qt would also keep it in its cache
 
 
 def scale_css(css: str, k: float) -> str:
