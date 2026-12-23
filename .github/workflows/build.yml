@@ -10,7 +10,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true   # the newest push wins; each OS publishes as soon as it's built
+  cancel-in-progress: true   # the newest run wins; each OS publishes as soon as it's built
 
 permissions:
   contents: write   # lets the workflow create the release
@@ -185,7 +185,7 @@ jobs:
           tag_name: ${{ steps.v.outputs.tag }}
           name: Rare Grabber ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          make_latest: true   # explicit: by number alone, GitHub would keep v2.1.3 as the latest
           fail_on_unmatched_files: false
           files: |
             dist/*.zip
