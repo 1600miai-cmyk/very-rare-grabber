@@ -496,61 +496,18 @@ class MainWindow(QMainWindow):
 
 
 CURSOR_HEIGHT = 24          # logical pixels: the size of the artist's own 32 px .cur
-CURSOR_HOTSPOT = (0, 0)     # leek tip, top-left, as in the .cur
 
 
-def make_cursor(app, crt: bool = False) -> QCursor | None:
-    path = os.path.join(os.path.dirname(__file__), "cursor.png")
-    src = QPixmap(path)
+def make_cursor(app) -> QCursor | None:
+    """The artist's pixel leek. Its tip, the top-left corner, is the hot spot."""
+    src = QPixmap(os.path.join(os.path.dirname(__file__), "cursor.png"))
     if src.isNull():
         return None
     dpr = app.devicePixelRatio()
     height = CURSOR_HEIGHT / ui_scale()          # same on-screen size when the UI is scaled down
-    scale = height * dpr / src.height()
-    mode = Qt.FastTransformation                 # pixel art: keep hard pixels
-    pm = src.scaledToHeight(round(height * dpr), mode)
-    if crt:
-        pm = QPixmap.fromImage(crt_cursor_image(pm.toImage(), max(1, round(dpr))))
+    pm = src.scaledToHeight(round(height * dpr), Qt.FastTransformation)   # pixel art: keep hard pixels
     pm.setDevicePixelRatio(dpr)
-    pad = 2 * max(1, round(dpr)) / dpr if crt else 0       # crt image has a glow margin
-    hx, hy = (round(v * scale / dpr + pad) for v in CURSOR_HOTSPOT)
-    return QCursor(pm, hx, hy)
-
-
-def crt_cursor_image(img, unit: int = 1):
-    """The leek as if shown on the blue CRT: a faint blue glow, red/blue colour fringes and
-    every other scanline dimmed."""
-    from PySide6.QtGui import QColor, QImage, QPainter
-    img = img.convertToFormat(QImage.Format_ARGB32)
-    w, h = img.width(), img.height()
-    pad = 2 * unit
-    out = QImage(w + 2 * pad, h + 2 * pad, QImage.Format_ARGB32)
-    out.fill(0)
-
-    def tinted(color):
-        t = QImage(img)
-        p = QPainter(t)
-        p.setCompositionMode(QPainter.CompositionMode_SourceIn)
-        p.fillRect(t.rect(), color)
-        p.end()
-        return t
-
-    p = QPainter(out)
-    glow = tinted(QColor(47, 140, 255, 70))
-    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1), (-1, 1), (1, -1)):
-        p.drawImage(pad + dx * unit, pad + dy * unit, glow)                 # bloom
-    p.drawImage(pad - unit, pad, tinted(QColor(255, 60, 90, 120)))          # red fringe, left
-    p.drawImage(pad + unit, pad, tinted(QColor(70, 140, 255, 140)))         # blue fringe, right
-    p.drawImage(pad, pad, img)
-    p.end()
-    for y in range(0, out.height()):
-        if (y // unit) % 3 == 2:                                            # scanline
-            for x in range(out.width()):
-                c = QColor.fromRgba(out.pixel(x, y))
-                if c.alpha():
-                    out.setPixel(x, y, QColor(c.red() * 6 // 10, c.green() * 6 // 10,
-                                              c.blue() * 7 // 10, c.alpha()).rgba())
-    return out
+    return QCursor(pm, 0, 0)
 
 
 KIT_SCALE = 0.65  # the default design shows at 65% of its drawn size: small, like a tamagotchi
@@ -631,28 +588,22 @@ def main():
     if drop_admin_or_continue():        # started as admin: reopen as the normal user
         return
     hold_running_mutex()
-    # shrink the whole kit window (art, text, popups) in one go; --big keeps the full size
     set_kit_scale(sys.argv)
-    if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
-        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
-            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setApplicationName("Rare Grabber")
     icon_path = os.path.join(os.path.dirname(__file__), "icon.png")
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))
-    if "--classic" in sys.argv:
-        w = MainWindow()
-    else:
-        w = None
-    cursor = make_cursor(app)                   # the artist's pixel leek, as drawn
+    cursor = make_cursor(app)
     if cursor is not None:
         app.setOverrideCursor(cursor)  # the leek pointer everywhere in the app
-    if w is None:   # default design: start-up screen while the engine warms, then one clean reveal
+    if "--classic" in sys.argv:
+        w = MainWindow()
+        w.show()
+    else:
         from .skin_kit import KitWindow, launch
         w = launch(app, KitWindow)
-    else:
-        w.show()
     if os.environ.get("VRG_SELFTEST"):  # CI: check the packaged app, then quit
         QTimer.singleShot(1500, lambda: _selftest(w, os.environ["VRG_SELFTEST"]))
     exit_code(app.exec())
