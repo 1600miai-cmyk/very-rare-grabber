@@ -56,6 +56,9 @@ args = [
     # binaries are staged in bin/ above; skip the duplicate copies these packages carry
     "--exclude-module", "imageio_ffmpeg",
     "--exclude-module", "deno",
+    # build tools: yt-dlp's own PyInstaller hook, and setuptools, which every start would import
+    "--exclude-module", "yt_dlp.__pyinstaller",
+    "--exclude-module", "setuptools",
     # Qt parts the app never uses (it has no networking, QML, OpenGL or web views)
     "--exclude-module", "PySide6.QtNetwork",
     "--exclude-module", "PySide6.QtOpenGL",
@@ -144,11 +147,10 @@ def trim_qt(bundle: str):
     print(f"trimmed Qt: {removed / 1e6:.1f} MB")
 
 
-_dist_dir = os.path.join(ROOT, "dist")
-trim_qt(os.path.join(_dist_dir, "VeryRareGrabber.app" if sys.platform == "darwin" else "VeryRareGrabber"))
-
 dist = os.path.join(ROOT, "dist")
 target = "VeryRareGrabber.app" if sys.platform == "darwin" else "VeryRareGrabber"
+trim_qt(os.path.join(dist, target))
+
 plat = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 archive = shutil.make_archive(os.path.join(dist, f"VeryRareGrabber-{plat}"), "zip", dist, target)
 print("Built:", archive)
