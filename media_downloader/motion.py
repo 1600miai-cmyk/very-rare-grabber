@@ -14,19 +14,8 @@ PRESETS = {
     "follow": (900.0, 50.0),   # tracks a target: no overshoot, no lag
     "settle": (280.0, 22.0),   # lands on a value with one subtle overshoot
     "soft": (260.0, 24.0),     # large panels and windows
-    "lead": (620.0, 36.0),
-    "trail": (190.0, 19.0),
-    "pop": (520.0, 16.0),      # icon / badge pop
     "fade": (420.0, 32.0),     # opacity and small micro-moves
 }
-
-
-def clamp(x: float, a: float = 0.0, b: float = 1.0) -> float:
-    return min(b, max(a, x))
-
-
-def mix(a: float, b: float, p: float) -> float:
-    return a + (b - a) * p
 
 
 def soft(p: float) -> float:

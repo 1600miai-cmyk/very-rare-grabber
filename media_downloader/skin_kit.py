@@ -7,6 +7,8 @@ stays empty and, like the hair, drags the window.
 from __future__ import annotations
 
 import os
+import queue
+import stat
 import threading
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Slot
@@ -18,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from . import kit_theme as kt, sound
 from .core import BROWSERS, FORMATS, GIF_FPS
-from .gui import MainWindow, stored_number
+from .gui import MainWindow, app_size, stored_number
 from .kit_motion import Goodbye, Hello, Swoop, no_system_animation
 from .kit_popups import Popups
 from .kit_screen import CRTOverlay, CRTPowerOn, KitCanvas
@@ -26,6 +28,7 @@ from .kit_secret import SecretMovie
 from .kit_theme import DONE, SIZE, kit_css, load_pixel_font, pixel_font, rect, saved_theme, set_theme
 from .kit_update import Updates
 from .kit_widgets import ArtButton, KitCombo, PixelButton, SegmentBar, VolumeControl
+from .preview import Previewer
 
 
 class KitWindow(Popups, Updates, SecretMovie, MainWindow):
@@ -42,7 +45,6 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.setAttribute(Qt.WA_NoSystemBackground)
         mono = load_pixel_font()
         self._mono = mono
-        from .gui import app_size
         self._pop_k = 100 / app_size()       # popups grow back when the app is made smaller
         self.setStyleSheet(kit_css(mono))
         self._pixel = pixel_font(mono)
@@ -67,23 +69,31 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
             b.clicked.connect(slot)
             return b
 
-        def art(name, tip, slot, shape="pill"):
-            b = place(ArtButton(name, tip, shape), name)
+        def art(name, tip, slot, spot=""):
+            b = place(ArtButton(name, tip), spot or name)
             b.clicked.connect(slot)
             return b
 
+        def prefix(edit, text, name):
+            """A dim label inside a text box, before what is typed."""
+            lab = QLabel(text, edit)
+            lab.setObjectName("prefix")
+            lab.setAttribute(Qt.WA_TransparentForMouseEvents)
+            lab.ensurePolished()              # the style sheet's font, not the default
+            width = lab.fontMetrics().horizontalAdvance(text + " ")
+            lab.setGeometry(9, 0, width, rect(name)[3])
+            lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            edit.setTextMargins(width + 2, 0, 0, 0)
+
         # ---- shell buttons
-        self.min_btn = art("minimize", "Minimize", self._minimize, "round")
-        self.close_btn = art("close", "Close", self.close, "round")
+        self.min_btn = art("minimize", "Minimize", self._minimize)
+        self.close_btn = art("close", "Close", self.close)
         self.min_btn.pressed.connect(press)
         self.close_btn.pressed.connect(press)
         # the top side button (the kit's "queue" spot) shows the app info
-        self.info_btn = place(ArtButton("info", "About", "round", art="info"), "queue")
-        self.info_btn.clicked.connect(self._show_info)
-        self.queue_btn = self.info_btn          # old name, kept for callers
+        self.info_btn = art("info", "About", self._show_info, spot="queue")
         # the bottom side button keeps the kit's stats art but opens Settings
-        self.stats_btn = art("stats", "Settings", self._show_settings, "round")
-        self.settings_btn = self.stats_btn
+        self.stats_btn = art("stats", "Settings", self._show_settings)
 
         # ---- link + format
         self.url_edit = place(QLineEdit(), "url")
@@ -93,15 +103,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.url_edit.returnPressed.connect(self._add_job)
         self.url_edit.textEdited.connect(self._clear_url_error)
         self.url_edit.textEdited.connect(self._check_secret)
-        link = QLabel("LINK", self.url_edit)           # dim prefix inside the box
-        link.setObjectName("prefix")
-        link.setAttribute(Qt.WA_TransparentForMouseEvents)
-        link.ensurePolished()                         # the style sheet's font, not the default
-        lw = link.fontMetrics().horizontalAdvance("LINK ")
-        link.setGeometry(9, 0, lw, rect("url")[3])
-        link.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.url_edit.setTextMargins(lw + 2, 0, 0, 0)
-        self.link_prefix = link
+        prefix(self.url_edit, "LINK", "url")
         self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard", self._paste)
 
         self.format_combo = place(KitCombo(), "format")
@@ -115,20 +117,9 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.download_btn.pinkable = True
 
         # ---- destination
-        self.save_label = place(QLabel("SAVE"), "saveLabel")
-        self.save_label.setObjectName("saveLabel")
-        self.save_label.hide()          # SAVE now sits inside the box, like LINK
         self.out_edit = place(QLineEdit(), "destination")
         self.out_edit.setAccessibleName("Save to")
-        save = QLabel("SAVE", self.out_edit)
-        save.setObjectName("prefix")
-        save.setAttribute(Qt.WA_TransparentForMouseEvents)
-        save.ensurePolished()
-        sw = save.fontMetrics().horizontalAdvance("SAVE ")
-        save.setGeometry(9, 0, sw, rect("destination")[3])
-        save.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.out_edit.setTextMargins(sw + 2, 0, 0, 0)
-        self.save_prefix = save
+        prefix(self.out_edit, "SAVE", "destination")
         self.browse_btn = pix("browse", "...", "Choose folder", self._browse)
 
         # ---- status
@@ -139,18 +130,9 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.title_label.hide()
         self.name_label = place(QLabel(), "filename")
         self.name_label.setObjectName("stat")
-        self.percent_label = place(QLabel(), "percent")
-        self.percent_label.setObjectName("percent")
-        self.percent_label.setAlignment(Qt.AlignCenter)
         self.bar = place(SegmentBar(), "progress")
         self.title_label.raise_()           # the status text sits inside the bar
         self.name_label.raise_()
-        self.size_label = place(QLabel(), "size")
-        self.size_label.setObjectName("size")
-        self.size_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.speed_label = place(QLabel(), "speed")
-        self.speed_label.setObjectName("speed")
-        self.speed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         # ---- actions
         self.cancel_btn = pix("cancel", "CANCEL", "Cancel the download", self._cancel)
@@ -187,15 +169,12 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.cookies_combo.addItems(BROWSERS)
         self.meta_check = QCheckBox(hidden)
         self.meta_check.setChecked(True)
-        self.clear_btn = QPushButton(hidden)
-        self.clear_btn.clicked.connect(self._clear_finished)
-        self.table = QTableWidget(0, 4, hidden)     # the queue model behind the queue popup
+        self.table = QTableWidget(0, 4, hidden)     # the queue model
         self.log_view = QPlainTextEdit(hidden)
         self.log_view.setMaximumBlockCount(2000)
         self.footer = QLabel(hidden)
 
         # ---- live preview of the link, playing in the display behind the controls
-        from .preview import Previewer
         box = kt.SCREEN.boundingRect()
         self._frame_lock = threading.Lock()
         self._next_frame: tuple | None = None
@@ -237,7 +216,8 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self._title = ""
         self._running_url = None
         self._previewing = False
-        self._failed = 0
+        self._job_file = ""
+        self._last_status = None
         self._set_status("Ready", state="idle")
 
         self.format_combo.currentTextChanged.connect(self._on_format_changed)
@@ -245,12 +225,11 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
 
     # ---- event pump: idle when nothing runs; progress collapsed to the latest -------
     def _drain_events(self):
-        import queue as _q
         batch = []
         for _ in range(500):
             try:
                 batch.append(self.worker.events.get_nowait())
-            except _q.Empty:
+            except queue.Empty:
                 break
         last_progress = {}
         for i, (name, args) in enumerate(batch):
@@ -318,9 +297,8 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         x, y, w, h = rect("filename")
         sx, _sy, sw, _sh = rect("stat")
         running = name == kt.EATING        # a download runs: no text, just the bar filling
-        if hasattr(self, "bar"):
-            self.bar.faded = not running and bool(name)
-            self.bar.update()
+        self.bar.faded = not running and bool(name)
+        self.bar.update()
         if running:
             lab.hide()
             tl.hide()
@@ -344,22 +322,16 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         lab.setProperty("state", state)
         lab.setText(lab.fontMetrics().elidedText(shown, Qt.ElideMiddle, lab.width() - 4))
         lab.setToolTip(tip if tip is not None else name)
-        if hasattr(self, "bar"):
-            self.bar.setToolTip(" ".join(t for t in (job, percent, size, speed) if t) if running else "")
+        self.bar.setToolTip(" ".join(t for t in (job, percent, size, speed) if t) if running else "")
         lab.style().unpolish(lab)
         lab.style().polish(lab)
-        if hasattr(self, "crt") and getattr(self, "_last_status", None) != (name, state):
+        if self._last_status != (name, state):
             self._last_status = (name, state)
             self.crt.refresh()          # a new message: the bleed follows at once (no ghost)
-        self.percent_label.setText(percent)
-        self.size_label.setText(size)
-        self.speed_label.setText(speed)
-        for extra in (self.percent_label, self.size_label, self.speed_label):
-            extra.hide()                 # no room under the bar any more (tooltip has it)
 
     def _job_name(self) -> str:
         """The file being downloaded (or just downloaded), for the left of the status line."""
-        return getattr(self, "_job_file", "") or getattr(self, "_title", "")
+        return self._job_file or self._title
 
     def _url_error(self, msg: str):
         self.url_edit.setProperty("error", True)
@@ -438,7 +410,6 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         if ok:
             self.bar.setValue(100)
             try:
-                import stat
                 os.chmod(info, os.stat(info).st_mode | stat.S_IWRITE)   # never leave it read-only
                 nbytes = os.path.getsize(info)
             except OSError:
@@ -451,7 +422,6 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
             self.bar.setValue(0)
             self._set_status("Cancelled", state="idle")
         else:
-            self._failed += 1
             self.bar.setValue(0)
             self._set_status(info.splitlines()[0] if info else "Download failed", state="error", tip=info)
         self._title = ""
@@ -557,7 +527,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
 
 
 class _NoTooltips(QWidget):
-    """Hover explanations (tooltips) are off everywhere in this design (Tom's call)."""
+    """Hover explanations (tooltips) are off everywhere in this design."""
 
     def eventFilter(self, _obj, ev):
         return ev.type() == QEvent.ToolTip

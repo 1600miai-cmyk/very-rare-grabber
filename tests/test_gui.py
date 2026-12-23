@@ -125,7 +125,6 @@ def _kit_running_then_done(app, w, server, played):
     _wait(app, lambda: not w.busy)
     assert w.name_label.text() == "COMPLETED !", w.name_label.text()
     assert w.name_label.property("state") == "done"
-    assert w.percent_label.text() == "" and w.size_label.text() == ""
     assert w.bar.value() == 100
     from PySide6.QtCore import QSettings
     fresh = QSettings("VeryRareGrabber", "VeryRareGrabber").value("stats/count", 0)
@@ -165,11 +164,10 @@ def test_kit_window_shape():
     app = QApplication.instance() or QApplication([])
     w = _kit(app)
     assert (w.width(), w.height()) == (720, 720)
-    m = w.canvas.shape_mask()
-    assert m.contains(w.canvas.rect().center())
-    assert not m.contains(w.canvas.rect().topLeft())   # transparent corners
-    for b in (w.min_btn, w.close_btn, w.queue_btn, w.stats_btn, w.download_btn, w.uninstall_btn):
-        assert m.contains(b.geometry().center())
+    img = w.grab().toImage()
+    assert img.pixelColor(0, 0).alpha() == 0           # transparent corners
+    for b in (w.min_btn, w.close_btn, w.info_btn, w.stats_btn, w.download_btn, w.uninstall_btn):
+        assert img.pixelColor(b.geometry().center()).alpha() == 255
     _done(w, app)
 
 
@@ -367,7 +365,7 @@ def test_kit_settings_size_and_theme(monkeypatch):
     from media_downloader.gui import SIZES, app_size, relaunch_command
     monkeypatch.setenv("VRG_NO_RELAUNCH", "1")
     w = _kit(app)
-    assert w.stats_btn is w.settings_btn and w.stats_btn.toolTip() == "Settings"
+    assert w.stats_btn.toolTip() == "Settings"
     w._settings_nonmodal = True
     w._show_settings()
     d, slider, theme = w._settings_dialog

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from . import kit_theme as kt, sound
 from .kit_motion import no_system_animation
-from .kit_theme import PINK, SIZE, T, TINY_PX, kit_pixmap, mix
+from .kit_theme import PINK, T, TINY_PX, kit_pixmap, mix
 from .motion import Spring, soft as ease_soft
 
 
@@ -47,10 +47,6 @@ class HoverGrow:
         self._kick()
         if target > 0:
             self.raise_()
-            parent = self.parentWidget()
-            if parent is not None:          # an open popup's dimmer stays above everything
-                for d in parent.findChildren(Dimmer, options=Qt.FindDirectChildrenOnly):
-                    d.raise_()
             win = self.window()
             if hasattr(win, "keep_cards_on_top"):
                 win.keep_cards_on_top()         # a card on the display stays above everything
@@ -111,8 +107,7 @@ class HoverGrow:
             glow = QColor("#05eded")
             glow.setAlpha(round(34 * self._amt))
             inner = QPainterPath()
-            inner.addEllipse(r.adjusted(2.5, 2.5, -2.5, -2.5)) if getattr(self, "shape", "") == "round" \
-                else inner.addRoundedRect(r.adjusted(2, 2, -2, -2), r.height() / 2 - 2, r.height() / 2 - 2)
+            inner.addEllipse(r.adjusted(2.5, 2.5, -2.5, -2.5))
             p.fillPath(inner, glow)
             return
         g = QLinearGradient(r.topLeft(), r.bottomRight())
@@ -125,16 +120,15 @@ class HoverGrow:
 
 
 class ArtButton(HoverGrow, QAbstractButton):
-    """A button drawn with its crop from the kit; hover brightens, press darkens."""
+    """A round button drawn with its crop from the kit; hover brightens, press darkens."""
 
-    def __init__(self, name: str, tip: str, shape: str = "pill", parent=None, art: str = ""):
+    GROW = 0.09
+
+    def __init__(self, name: str, tip: str, parent=None):
         super().__init__(parent)
         self.setObjectName(name)
-        self.shape = shape          # "round", "pill" or "text"
         self._hover_init()
-        if shape == "round":
-            self.GROW = 0.09
-        self._pm = phosphor(kit_pixmap(art or name)) if shape == "text" else kit_pixmap(art or name)
+        self._pm = kit_pixmap(name)
         self.setToolTip(tip)
         self.setAccessibleName(tip)
         self.setCursor(Qt.PointingHandCursor)
@@ -146,23 +140,22 @@ class ArtButton(HoverGrow, QAbstractButton):
 
     # the button's own ring inside its crop (crop pixels): the rest of the crop is shell rim,
     # which must not be enlarged with the button
-    RINGS = {"queue": (10, 7, 115, 120), "info": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
+    RINGS = {"info": (10, 7, 115, 120), "stats": (9, 7, 115, 120)}
 
     def _oled_ring(self):
         """OLED: the cyan outline drawn around the button (crop pixels: centre x, centre y,
         outer radius), measured by tools/find_rings.py into the theme's rings.json."""
         if getattr(self, "_oled_ring_cache", None) is None:
-            name = "info" if self.objectName() == "queue" else self.objectName()
             try:
                 with open(os.path.join(kt.ART_DIR, "rings.json")) as f:
-                    self._oled_ring_cache = tuple(json.load(f)[name])
+                    self._oled_ring_cache = tuple(json.load(f)[self.objectName()])
             except (OSError, KeyError, ValueError):
                 w, h = self._pm.width(), self._pm.height()
                 self._oled_ring_cache = (w / 2, h / 2, min(w, h) / 2 - 3)
         return self._oled_ring_cache
 
     def _ring_rect(self) -> QRectF:
-        if kt.OLED and self.shape == "round":
+        if kt.OLED:
             cx, cy, r = self._oled_ring()
             sx, sy = self.width() / self._pm.width(), self.height() / self._pm.height()
             return QRectF((cx - r) * sx, (cy - r) * sy, 2 * r * sx, 2 * r * sy)
@@ -201,26 +194,13 @@ class ArtButton(HoverGrow, QAbstractButton):
             self._round_key, self._round_pm = key, pm
         return self._round_pm
 
-    def _shape_path(self) -> QPainterPath:
-        r = QRectF(self.rect()).adjusted(2, 2, -2, -2)
-        path = QPainterPath()
-        if self.shape == "round":
-            path.addEllipse(self._ring_rect())
-        elif self.shape == "pill":
-            path.addRoundedRect(r, r.height() / 2, r.height() / 2)
-        else:
-            path.addRect(r)
-        return path
-
     def paintEvent(self, _ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-        if self.shape == "round":
-            p.drawPixmap(0, 0, self._round_art())
-        else:
-            p.drawPixmap(self.rect(), self._pm)
-        shape = self._shape_path()
+        p.drawPixmap(0, 0, self._round_art())
+        shape = QPainterPath()
+        shape.addEllipse(self._ring_rect())
         if not self.isEnabled():
             p.fillPath(shape, QColor(7, 11, 14, 150))
         elif self.isDown():
@@ -427,11 +407,11 @@ class VolumeControl(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
-        p.setPen(QColor(kt.PHOS_LINE))
+        p.setPen(QColor(T["line"]))
         p.setBrush(QColor(26, 10, 18, 200))
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setRenderHint(QPainter.Antialiasing, False)
-        ink = QColor(kt.PHOS_HI if self.underMouse() else kt.PHOS)
+        ink = QColor(T["hi"] if self.underMouse() else T["fg"])
         u = 2                                                   # one icon pixel
         x0, y0 = 9, round(r.center().y()) - 5 * u // 2 - 1
         for (x, y, w, h) in ((0, 2, 2, 2), (2, 1, 1, 4), (3, 0, 1, 6)):      # speaker
@@ -521,49 +501,6 @@ class KitCombo(QComboBox):
         super().showPopup()
 
 
-class Dimmer(QWidget):
-    """Darkens the app behind an open popup (like the web preview), only where the
-    window has pixels: the shell art plus the display."""
-
-    ALPHA = 150
-
-    def __init__(self, canvas):
-        super().__init__(canvas)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setGeometry(canvas.rect())
-        self._cache: QPixmap | None = None
-        self._build(canvas.devicePixelRatioF())     # before showing: grabs the side buttons
-
-    def paintEvent(self, _ev):
-        dpr = self.devicePixelRatioF()
-        if self._cache is None or self._cache.devicePixelRatio() != dpr:
-            self._build(dpr)
-        p = QPainter(self)
-        p.drawPixmap(0, 0, self._cache)
-        p.end()
-
-    def _build(self, dpr: float):
-        if True:
-            side = round(SIZE * dpr)
-            pm = QPixmap(side, side)
-            pm.setDevicePixelRatio(dpr)
-            pm.fill(Qt.transparent)
-            q = QPainter(pm)
-            q.setRenderHint(QPainter.Antialiasing)
-            shell = kit_pixmap("shell").scaled(side, side, Qt.IgnoreAspectRatio,
-                                               Qt.SmoothTransformation)
-            shell.setDevicePixelRatio(dpr)  # else a scaled screen (Windows 125%, app size) misplaces it
-            q.drawPixmap(0, 0, shell)
-            q.fillPath(kt.SCREEN, Qt.black)
-            for b in self.parentWidget().findChildren(ArtButton):
-                if b.isVisible():       # round side buttons are their own pictures
-                    q.drawPixmap(b.geometry().topLeft(), b.grab())
-            q.setCompositionMode(QPainter.CompositionMode_SourceIn)
-            q.fillRect(QRectF(0, 0, SIZE, SIZE), QColor(0, 0, 0, self.ALPHA))
-            q.end()
-            self._cache = pm
-
-
 class KitPopup(QDialog):
     """A popup window with truly round corners: the window itself is see-through and the
     panel is painted here (a stylesheet radius alone leaves square black window corners)."""
@@ -577,27 +514,16 @@ class KitPopup(QDialog):
     # a button that opens a popup plays only the page sounds (no click sound)
     def showEvent(self, ev):
         sound.play("click")
-        self._dim()
+        self._settle_buttons()
         super().showEvent(ev)
 
-    def _dim(self):
-        canvas = getattr(self.parent(), "canvas", None)
-        if canvas is None or getattr(self, "_dimmer", None) is not None:
-            return
-        # the button that opened this popup never gets its mouse-leave (the popup takes the
-        # mouse): settle every hover/press now so nothing stays grown and shiny
-        for b in canvas.findChildren(QWidget):
+    def _settle_buttons(self):
+        """The button that opened this popup never gets its mouse-leave (the popup takes the
+        mouse): settle every hover/press now so nothing stays grown and shiny."""
+        for b in self.parent().canvas.findChildren(QWidget):
             if isinstance(b, HoverGrow) and b._base is not None:
                 b._hover_to(0.0)
                 b._press_to(0.0)
-        # (no dimmed backdrop any more: Tom found it too buggy)
-
-    def _undim(self):
-        d = getattr(self, "_dimmer", None)
-        self._dimmer = None
-        if d is not None:
-            d.hide()
-            d.deleteLater()
 
     def done(self, r):
         self._page_closed()
@@ -608,7 +534,6 @@ class KitPopup(QDialog):
         super().hideEvent(ev)
 
     def _page_closed(self):
-        self._undim()
         if not self._sounded:
             self._sounded = True
             sound.play("click")
@@ -729,15 +654,3 @@ class SegmentBar(QWidget):
                     w = min(seg, inner.width() * max(0.0, min(100.0, self._shown.x)) / 100 - i * step)
                 p.fillRect(QRectF(inner.left() + i * step, inner.top(), max(1.0, w), inner.height()), ink)
         p.end()
-
-
-def phosphor(pm: QPixmap, color: str = kt.PHOS) -> QPixmap:
-    """Recolour a light-on-transparent crop in phosphor blue."""
-    out = QPixmap(pm.size())
-    out.fill(Qt.transparent)
-    p = QPainter(out)
-    p.drawPixmap(0, 0, pm)
-    p.setCompositionMode(QPainter.CompositionMode_SourceIn)
-    p.fillRect(out.rect(), QColor(color))
-    p.end()
-    return out

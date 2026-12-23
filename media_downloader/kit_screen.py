@@ -7,7 +7,7 @@ import time
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
-    QBitmap, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
+    QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap,
     QRadialGradient, QRegion,
 )
 from PySide6.QtWidgets import QAbstractButton, QComboBox, QLabel, QLineEdit, QWidget
@@ -17,13 +17,6 @@ from .kit_theme import (
     PREVIEW_DIM, SIZE, T, TITLE_BANNER_PX, TITLE_BANNER_SPACING, TITLE_TEXT, kit_pixmap, mix, pixel_font, rect,
 )
 from .motion import expo as ease_expo, preset_curve, soft as ease_soft
-
-
-def soft(pm: QPixmap, k: int = 6) -> QPixmap:
-    """Cheap blur (shrink, then grow smoothly) for phosphor bloom."""
-    small = pm.scaled(max(1, pm.width() // k), max(1, pm.height() // k),
-                      Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    return small.scaled(pm.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
 
 def blue_tint(img: QImage) -> QImage:
@@ -89,7 +82,7 @@ class CRTOverlay(QWidget):
             self._bleed_at = now
             self._bleed = self._grab_bleed()
             self._flick = self._flicker(now - self._born)
-            self.update()               # the whole glass, a couple of times a second               # the whole glass, a couple of times a second
+            self.update()               # the whole glass, about once a second
             return
         # in between, only the strip the refresh band moves through
         y = self._band_y(now - self._born)
@@ -240,7 +233,7 @@ class CRTOverlay(QWidget):
         w, h = self.width(), self.height()
         if kt.OLED:                        # true black: no glass, no scanlines, just a thin edge
             p.setClipping(False)
-            edge = QColor(kt.GLOW)
+            edge = QColor(T["fg"])
             edge.setAlpha(110)
             pen = p.pen()
             pen.setColor(edge)
@@ -281,7 +274,7 @@ class CRTOverlay(QWidget):
         p.fillPath(refl, rg)
         # inner tube edge glow
         p.setClipping(False)
-        edge = QColor(kt.GLOW)
+        edge = QColor(T["fg"])
         edge.setAlpha(80)
         pen = p.pen()
         pen.setColor(edge)
@@ -346,12 +339,6 @@ class KitCanvas(QWidget):
         for crt in self.findChildren(CRTOverlay):
             crt.refresh()               # the glow follows the new picture at once (no ghost)
 
-    def shape_mask(self) -> QRegion:
-        """Where the window has pixels: the shell plus the display it holds."""
-        img = self._src.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).toImage()
-        shell = QRegion(QBitmap.fromImage(img.createAlphaMask(Qt.ThresholdAlphaDither)))
-        return shell.united(QRegion(kt.SCREEN.toFillPolygon().toPolygon()))
-
     def _render_static(self, dpr: float) -> QPixmap:
         """Shell + lit tube + title, painted once (every repaint after that is one blit)."""
         side = round(SIZE * dpr)
@@ -366,8 +353,8 @@ class KitCanvas(QWidget):
         p.save()
         p.setClipPath(kt.SCREEN)
         tube = QRadialGradient(box.center(), box.width() * 0.62)       # lit tube, darker corners
-        tube.setColorAt(0, QColor(kt.CRT_CORE))
-        tube.setColorAt(1, QColor(kt.CRT_BG))
+        tube.setColorAt(0, QColor(T["core"]))
+        tube.setColorAt(1, QColor(T["bg"]))
         p.fillRect(box, tube)
         p.restore()
         # the shell goes on top: its see-through mouth shows the tube, and its soft inner
@@ -565,7 +552,7 @@ class CRTPowerOn(QWidget):
         if self.reverse and t >= 0:
             t = 1.0 - t * 0.999         # the switch-on, played backwards
         if t < 0:
-            p.fillRect(QRectF(0, 0, w, h), QColor(kt.CRT_BG))
+            p.fillRect(QRectF(0, 0, w, h), QColor(T["bg"]))
             return
         # open area: 0-0.25 dot -> line across, 0.25-0.7 line -> full height
         if t < 0.25:                    # the dot stretches into a line (a small reveal: expo)
@@ -577,21 +564,21 @@ class CRTPowerOn(QWidget):
         hole.addRect(QRectF((w - ow) / 2, (h - oh) / 2, ow, oh))
         cover = QPainterPath()
         cover.addRect(QRectF(0, 0, w, h))
-        p.fillPath(cover.subtracted(hole), QColor(kt.CRT_BG))           # still-dark glass
+        p.fillPath(cover.subtracted(hole), QColor(T["bg"]))           # still-dark glass
         # phosphor latency: the picture does not pop in, it rises on a sine-like flank
         rise = math.sin(math.pi / 2 * min(1.0, max(0.0, (t - 0.25) / 0.75)))
-        veil = QColor(kt.CRT_BG)
+        veil = QColor(T["bg"])
         veil.setAlpha(round(170 * (1 - rise)))
         p.fillPath(hole, veil)
         # phosphor flash: only the thin line glows; once it opens there is no bright wash
         # over the picture (a large light area read as a white artifact)
         flash = 1 - ease_soft(min(1.0, t / 0.4))
-        c = QColor(kt.PHOS)
+        c = QColor(T["fg"])
         c.setAlpha(round(60 * flash) if oh > 40 else round(200 * flash))
         p.fillPath(hole, c)
         # soft edges: the picture fades into the dark glass instead of a hard-cut band
         top, bot, f = (h - oh) / 2, (h + oh) / 2, min(16.0, oh / 2)
-        dark, clear = QColor(kt.CRT_BG), QColor(kt.CRT_BG)
+        dark, clear = QColor(T["bg"]), QColor(T["bg"])
         clear.setAlpha(0)
         for y0, y1 in ((top, top + f), (bot, bot - f)):
             g = QLinearGradient(0, y0, 0, y1)
@@ -606,6 +593,6 @@ class CRTPowerOn(QWidget):
             g.setColorAt(0.5, halo)
             g.setColorAt(1, QColor(0, 0, 0, 0))
             p.fillRect(QRectF((w - ow) / 2, h / 2 - 14, ow, 28), g)
-            line = QColor(kt.PHOS_HI if not kt.OLED else kt.PHOS)
+            line = QColor(T["hi"] if not kt.OLED else T["fg"])
             line.setAlpha(round(230 * flash))
             p.fillRect(QRectF((w - ow) / 2, h / 2 - 1, ow, 2), line)
