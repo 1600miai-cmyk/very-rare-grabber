@@ -4,6 +4,7 @@ out through a callback.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 from typing import Callable, Optional
@@ -15,6 +16,8 @@ PREVIEW_FORMAT = "bv*[height<=480]/b[height<=480]/wv*/w/b"
 
 def resolve(url: str) -> dict:
     """Stream URL, headers and thumbnail for the first video at `url` (no download)."""
+    if os.path.isabs(url):              # a file being converted: ffmpeg reads it directly
+        return {"url": "file:" + url, "headers": {}, "thumbnail": None, "title": ""}
     opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
             "format": PREVIEW_FORMAT, "playlist_items": "1"}
     opts.update(js_runtime_opts())

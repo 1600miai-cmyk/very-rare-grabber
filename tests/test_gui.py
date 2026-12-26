@@ -548,3 +548,98 @@ def test_kit_popups_have_round_see_through_corners():
     assert img.pixelColor(100, 60).alpha() == 255            # middle: the panel
     d.close()
     _done(w, app)
+
+
+@pytest.fixture
+def clip(server, tmp_path):
+    """The server's test clip as a file on this computer, with a space in its name."""
+    import urllib.request
+    path = tmp_path / "my clip.mp4"
+    with urllib.request.urlopen(server) as r:
+        path.write_bytes(r.read())
+    return str(path)
+
+
+def test_kit_converts_a_file(clip, tmp_path):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.format_combo.setCurrentText("MP3 (audio)")
+    w.quality_combo.setCurrentText("320 kbps")
+    out = tmp_path / "out"
+    out.mkdir()
+    w.out_edit.setText(str(out))
+    w.url_edit.setText(clip)
+    assert w.download_btn.text() == "CONVERT" and w.url_prefix.text() == "FILE"
+    assert w.format_combo.findText("MKV (video)") >= 0
+    w.format_combo.setCurrentText("MKV (video)")
+    assert w.quality_combo.currentText() == "Original"
+    w.download_btn.click()
+    assert w.download_btn.text() == "DOWNLOAD" and w.url_prefix.text() == "LINK"   # ready for a link again
+    assert (w.format_combo.currentText(), w.quality_combo.currentText()) == ("MP3 (audio)", "320 kbps")
+    assert w.format_combo.findText("MKV (video)") < 0
+    _wait(app, lambda: not w.busy)
+    assert w.name_label.text() == "COMPLETED !", w.name_label.text()
+    assert os.listdir(out) == ["my clip.mkv"]
+    assert int(w.settings.value("stats/count", 0)) == 0            # not a download
+    w.url_edit.setText(clip)
+    assert w.format_combo.currentText() == "MKV (video)"           # the converter's own choice is kept
+    _done(w, app)
+
+
+def test_kit_files_from_picker_and_drop(clip, tmp_path, monkeypatch):
+    from PySide6.QtCore import QMimeData, QPointF, QUrl
+    from PySide6.QtGui import QDropEvent
+    from media_downloader import gui
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    monkeypatch.setattr(gui.QFileDialog, "getOpenFileNames", lambda *a: ([clip, clip], ""))
+    w.download_btn.click()                                         # an error on screen...
+    w.convert_btn.click()
+    assert w.converting and w.url_edit.text().count('"') == 4
+    assert not w.url_edit.property("error")                        # ...goes once files are picked
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(clip)])
+    w.url_edit.clear()
+    assert not w.converting
+    w.dropEvent(QDropEvent(QPointF(300, 260), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    assert w.converting and os.path.samefile(w.url_edit.text(), clip)
+    os.rename(clip, clip + ".moved")                                # gone before the click
+    w.download_btn.click()
+    assert not w.converting and not w.queue and not w.busy
+    assert w.name_label.property("state") == "error"
+    mime = QMimeData()
+    mime.setText(" https://youtu.be/x ")
+    w._take(mime)
+    assert not w.converting and w.url_edit.text() == "https://youtu.be/x"
+    _done(w, app)
+
+
+def test_kit_convert_button_fits_the_display():
+    app = QApplication.instance() or QApplication([])
+    from media_downloader import kit_theme
+    w = _kit(app)
+    row = [w.convert_btn, w.cancel_btn, w.open_btn]
+    for a, b in zip(row, row[1:]):
+        assert a.geometry().right() < b.geometry().left()
+    for b in row:
+        r = b.geometry()
+        assert all(kit_theme.SCREEN.contains(p.toPointF()) for p in (r.bottomLeft(), r.bottomRight()))
+        assert b.fontMetrics().horizontalAdvance(b.text()) < r.width() - 8
+    _done(w, app)
+
+
+def test_classic_window_converts_a_file(clip, tmp_path):
+    from media_downloader.gui import MainWindow
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    _reset(w.settings)
+    w.show()
+    w.out_edit.setText(str(tmp_path / "out"))
+    w.url_edit.setText(clip)
+    w.format_combo.setCurrentText("GIF (animated)")
+    w.gif_dur.setValue(1)
+    w.download_btn.click()
+    _wait(app, lambda: not w.busy)
+    assert w.table.item(0, 2).text() == "✔ Saved: my clip.gif"
+    w.close()
+    _reset(w.settings)

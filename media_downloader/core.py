@@ -90,6 +90,10 @@ class Job:
     cookies_browser: str = "None"
     embed_metadata: bool = True
 
+    @property
+    def source(self) -> str:
+        return self.url
+
 
 # --------------------------------------------------------------------------- #
 # Tool discovery (ffmpeg + JS runtime). Works from source and from a PyInstaller build.

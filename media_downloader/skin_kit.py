@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import kit_theme as kt, sound
+from .converter import ConvertJob
 from .core import BROWSERS, FORMATS, GIF_FPS
 from .gui import MainWindow, app_size, stored_number
 from .kit_motion import Goodbye, Hello, Swoop, no_system_animation
@@ -84,6 +85,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
             lab.setGeometry(9, 0, width, rect(name)[3])
             lab.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             edit.setTextMargins(width + 2, 0, 0, 0)
+            return lab
 
         # ---- shell buttons
         self.min_btn = art("minimize", "Minimize", self._minimize)
@@ -103,7 +105,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.url_edit.returnPressed.connect(self._add_job)
         self.url_edit.textEdited.connect(self._clear_url_error)
         self.url_edit.textEdited.connect(self._check_secret)
-        prefix(self.url_edit, "LINK", "url")
+        self.url_prefix = prefix(self.url_edit, "LINK", "url")
         self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard", self._paste)
 
         self.format_combo = place(KitCombo(), "format")
@@ -135,6 +137,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.name_label.raise_()
 
         # ---- actions
+        self.convert_btn = pix("convert", "CONVERT...", "Choose files to convert", self._pick_files)
         self.cancel_btn = pix("cancel", "CANCEL", "Cancel the download", self._cancel)
         self.cancel_btn.setEnabled(False)
         self.open_btn = pix("openFolder", "OPEN FOLDER", "Open the download folder", self._open_folder)
@@ -214,7 +217,6 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
                      (self.quality_combo, self.out_edit), (self.out_edit, self.download_btn)):
             self.setTabOrder(a, b)
         self._title = ""
-        self._running_url = None
         self._previewing = False
         self._job_file = ""
         self._last_status = None
@@ -355,20 +357,34 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.gif_box.hide()
         self.gif_label.hide()
 
+    def _show_mode(self):
+        self.download_btn.setText("CONVERT" if self.converting else "DOWNLOAD")
+        self.url_prefix.setText("FILE" if self.converting else "LINK")
+        self._clear_url_error()
+
+    def _new_jobs(self, sources):
+        jobs = super()._new_jobs(sources)
+        if self.converting:
+            for job in jobs:
+                job.gif_duration = 0.0      # no length choice in this design: the whole clip
+        return jobs
+
     def _add_job(self):
         if getattr(self, "_updating", False):      # the app is about to restart
             return self._url_error("Wait for the update")
-        urls = self.url_edit.text().split()
-        if not urls:
-            return self._url_error("Paste a link first")
-        bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
-        if bad:
-            return self._url_error("Not a web link (http/https)")
-        active = {job.url for _row, job in self.queue}
-        if self.busy and self._running_url:
-            active.add(self._running_url)
-        if any(u in active for u in urls):
-            return self._url_error("Already downloading that")
+        self._on_source_changed(self.url_edit.text())     # a file may have gone since it was picked
+        if not self.converting:
+            urls = self.url_edit.text().split()
+            if not urls:
+                return self._url_error("Paste a link first")
+            bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
+            if bad:
+                return self._url_error("Not a web link (http/https) or a file")
+            active = {job.source for _row, job in self.queue}
+            if self.busy:
+                active.add(self.running_job.source)
+            if any(u in active for u in urls):
+                return self._url_error("Already downloading that")
         self._clear_url_error()
         sound.play("download")                # disc sound (50% volume, fades out)
         self.download_btn.hold_pink()   # pink while it works, fades back to blue at the end
@@ -376,13 +392,11 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
 
     def _pump(self):
         was_busy = self.busy
-        nxt = self.queue[0][1].url if self.queue and not self.busy else None
         super()._pump()
         if self.busy and not self._pump_timer.isActive():
             self._pump_timer.start(50)
         if self.busy and not was_busy:
-            self._running_url = nxt
-            self._start_preview(nxt)
+            self._start_preview(self.running_job.source)
             self._title = ""
             self._job_file = ""
             self.bar.setValue(None)
@@ -414,7 +428,8 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
                 nbytes = os.path.getsize(info)
             except OSError:
                 nbytes = 0
-            self._bump_stats(nbytes)
+            if not isinstance(self.running_job, ConvertJob):    # they count downloads
+                self._bump_stats(nbytes)
             self._job_file = os.path.basename(info) if info else ""
             self._set_status(DONE, state="done", tip=info)
             sound.play("complete")          # finished chime (50% volume)
@@ -423,10 +438,9 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
             self._set_status("Cancelled", state="idle")
         else:
             self.bar.setValue(0)
-            self._set_status(info.splitlines()[0] if info else "Download failed", state="error", tip=info)
+            self._set_status(info.splitlines()[0] if info else "It failed", state="error", tip=info)
         self._title = ""
         self._job_file = ""
-        self._running_url = None
         self._stop_preview()            # back to a black display (the next job restarts it)
         super()._on_finished(row, ok, info)
         if not self.busy and not self.queue:
@@ -455,7 +469,8 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         if not getattr(self, "_goodbye_done", False):
             if (self.busy and not getattr(self, "_uninstalling", False)
                     and not getattr(self, "_skip_close_confirm", False)):
-                if not self._confirm("Still downloading", "Stop it and close?", "STOP + CLOSE", "KEEP"):
+                doing = "converting" if isinstance(self.running_job, ConvertJob) else "downloading"
+                if not self._confirm(f"Still {doing}", "Stop it and close?", "STOP + CLOSE", "KEEP"):
                     ev.ignore()
                     return
             if (self.isVisible() and not getattr(self, "_skip_close_confirm", False)
