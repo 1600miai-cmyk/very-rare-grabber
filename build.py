@@ -35,6 +35,7 @@ os.makedirs(stage, exist_ok=True)
 shutil.copy2(ffmpeg_src, os.path.join(stage, ff_name))
 shutil.copy2(qjs_src, os.path.join(stage, qjs_name))
 shutil.copy2(os.path.join(os.path.dirname(qjs_src), "QUICKJS-LICENSE.txt"), stage)
+shutil.copy2(os.path.join(ROOT, "tools", "FFMPEG-LICENSE.txt"), stage)
 
 args = [
     os.path.join(ROOT, "main.py"),
@@ -46,6 +47,7 @@ args = [
     "--add-binary", f"{os.path.join(stage, ff_name)}{sep}bin",
     "--add-binary", f"{os.path.join(stage, qjs_name)}{sep}bin",
     "--add-data", f"{os.path.join(stage, 'QUICKJS-LICENSE.txt')}{sep}bin",
+    "--add-data", f"{os.path.join(stage, 'FFMPEG-LICENSE.txt')}{sep}bin",
     "--collect-data", "yt_dlp_ejs",
     "--collect-submodules", "yt_dlp",
     "--add-data", f"{os.path.join(ROOT, 'media_downloader', 'fonts')}{sep}media_downloader/fonts",
