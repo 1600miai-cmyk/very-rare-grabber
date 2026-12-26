@@ -22,6 +22,7 @@ jobs:
   # slim ffmpeg (tools/build_ffmpeg.sh): ~28 MB instead of ~105 MB, cached between runs
   ffmpeg:
     strategy:
+      fail-fast: false
       matrix:
         target: [windows, linux]
     runs-on: ubuntu-latest
@@ -37,7 +38,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y nasm meson ninja-build gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev libssl-dev
-          bash tools/build_ffmpeg.sh ${{ matrix.target }} ffout
+          set -o pipefail
+          bash tools/build_ffmpeg.sh ${{ matrix.target }} ffout 2>&1 | tee build.log || {
+            # the end of the log on the run's page, readable without signing in
+            echo "::error title=ffmpeg ${{ matrix.target }}::$(tail -c 3500 build.log | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
+            exit 1
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ffmpeg-${{ matrix.target }}
