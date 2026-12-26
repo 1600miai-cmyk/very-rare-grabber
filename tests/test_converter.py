@@ -102,6 +102,31 @@ def test_smaller_picture_wide_tall_and_odd(tmp_path):
     assert picture_size(Converter(ConvertJob(tall, "webm", "480p", str(tmp_path))).run()) == (480, 854)
 
 
+def test_av1_can_be_read(tmp_path):
+    """The app's own 1440p and 4K downloads: the shipped ffmpeg needs dav1d for them."""
+    src = make(tmp_path / "av1.mkv", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=1",
+               "-c:v", "libaom-av1", "-cpu-used", "8", "-pix_fmt", "yuv420p")
+    assert info(Converter(ConvertJob(src, "mp4", "Original", str(tmp_path))).run()).video == "h264"
+
+
+def test_language_tags_with_a_dash(tmp_path):
+    src = make(tmp_path / "pt.mkv", *PICTURE, *TONE, "-c:v", "libx264", "-c:a", "aac",
+               "-metadata:s:v", "language=zh-Hans", "-metadata:s:a", "language=pt-BR")
+    made = info(src)
+    assert made.video and made.audio == "aac"
+
+
+def test_a_playlist_never_pulls_in_other_files(media, tmp_path):
+    ts = make(tmp_path / "private.ts", "-i", media["mkv"], "-c", "copy")
+    fake = tmp_path / "video.m3u8"
+    fake.write_text(f"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n{os.path.basename(ts)}\n#EXT-X-ENDLIST\n")
+    listing = tmp_path / "video.mp4"
+    listing.write_text("ffconcat version 1.0\nfile private.ts\n")
+    for path in (fake, listing):
+        with pytest.raises(RuntimeError, match="Not a video"):
+            Converter(ConvertJob(str(path), "mp4", "Original", str(tmp_path / "out"))).run()
+
+
 def test_gif_with_odd_size_to_mp4(media, tmp_path):
     out = Converter(ConvertJob(media["gif"], "mp4", "Original", str(tmp_path))).run()
     assert info(out).video == "h264" and picture_size(out) == (320, 180)
