@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from .core import (BROWSERS, FORMATS, GIF_FPS, VIDEO_EXTS, Downloader, Job,
+from .converter import (CONVERT_FORMATS, INPUT_EXTS, ORIGINAL, VIDEO_TARGETS, Converter, ConvertJob,
+                        convert_qualities, files_text, local_files)
+from .core import (BROWSERS, FORMATS, GIF_FPS, Downloader, Job,
                    default_download_dir, find_ffmpeg, find_js_runtime, qualities_for)
 
 COL_TITLE, COL_FORMAT, COL_STATUS, COL_PROGRESS = range(4)
@@ -49,7 +51,7 @@ class Worker(QObject):
 
     def __init__(self):
         super().__init__()
-        self.current: Downloader | None = None
+        self.current: Downloader | Converter | None = None
         self.stop = threading.Event()      # Cancel clicked before the job really started
         self.events: queue.Queue = queue.Queue()
         for n in ("progress", "title", "log", "finished"):
@@ -58,8 +60,8 @@ class Worker(QObject):
             setattr(self, n, ev)
 
     @Slot(int, object)
-    def run_job(self, row: int, job: Job):
-        dl = Downloader(
+    def run_job(self, row: int, job: Job | ConvertJob):
+        dl = (Converter if isinstance(job, ConvertJob) else Downloader)(
             job,
             on_progress=lambda p, s: self.progress.emit(row, p, s),
             on_log=lambda m: self.log.emit(m),
@@ -90,11 +92,17 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Rare Grabber {__version__}")
         self.resize(900, 640)
         self.settings = QSettings("VeryRareGrabber", "VeryRareGrabber")
-        self.queue: list[tuple[int, Job]] = []
+        self.queue: list[tuple[int, Job | ConvertJob]] = []
+        self.running_job: Job | ConvertJob | None = None
+        self.converting = False         # the link field holds files, not links
+        self._picks: dict[bool, tuple[str, str]] = {}   # format + quality left in the other mode
         self.busy = False
         self.results: dict[int, str] = {}
 
         self._build_ui()
+        self.url_edit.textChanged.connect(self._on_source_changed)
+        self.url_edit.setAcceptDrops(False)     # the whole window takes the drop instead
+        self.setAcceptDrops(True)
         self._load_settings()
 
         self.thread = QThread(self)
@@ -122,9 +130,12 @@ class MainWindow(QMainWindow):
         self.url_edit.returnPressed.connect(self._add_job)
         paste_btn = QPushButton("Paste")
         paste_btn.clicked.connect(self._paste)
+        convert_btn = QPushButton("Convert files…")
+        convert_btn.clicked.connect(self._pick_files)
         url_row.addWidget(QLabel("Link:"))
         url_row.addWidget(self.url_edit, 1)
         url_row.addWidget(paste_btn)
+        url_row.addWidget(convert_btn)
         lay.addLayout(url_row)
 
         # Options
@@ -345,24 +356,66 @@ class MainWindow(QMainWindow):
                                 "Run:  pip install imageio-ffmpeg   or install ffmpeg from ffmpeg.org.")
 
     def _on_format_changed(self, text: str):
-        ext = FORMATS.get(text, "mp4")
+        ext = CONVERT_FORMATS.get(text, "mp4")
         self.quality_combo.clear()
-        self.quality_combo.addItems(qualities_for(ext))
+        self.quality_combo.addItems(convert_qualities(ext) if self.converting else qualities_for(ext))
         self.quality_label.setText("Width:" if ext == "gif" else "Quality:")
         is_gif = ext == "gif"
         self.gif_box.setVisible(is_gif)
         self.gif_label.setVisible(is_gif)
         self.meta_check.setEnabled(ext not in ("gif", "wav"))
-        if ext in VIDEO_EXTS:
-            self.quality_combo.setCurrentText("1080p")   # sensible start; the user picks
-        elif ext in ("mp3", "m4a"):
-            self.quality_combo.setCurrentText("192 kbps" if ext == "mp3" else "256 kbps")
+        if ext in VIDEO_TARGETS:         # sensible start; the user picks
+            self.quality_combo.setCurrentText(ORIGINAL if self.converting else "1080p")
+        elif ext in ("mp3", "m4a", "ogg"):
+            self.quality_combo.setCurrentText("256 kbps" if ext == "m4a" else "192 kbps")
         elif ext == "gif":
             self.quality_combo.setCurrentText("480 px")
 
     def _paste(self):
-        self.url_edit.setText(QGuiApplication.clipboard().text().strip())
+        self._take(QGuiApplication.clipboard().mimeData())
+
+    def _take(self, mime):
+        """Pasted or dropped: files (copied in the file manager) or a link, into the link field."""
+        files = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
+        self.url_edit.setText(files_text(files) if files else mime.text().strip())
         self.url_edit.setFocus()
+
+    def dragEnterEvent(self, ev):
+        if ev.mimeData().hasUrls() or ev.mimeData().hasText():
+            ev.acceptProposedAction()
+
+    def dropEvent(self, ev):
+        self._take(ev.mimeData())
+        ev.acceptProposedAction()
+
+    def _pick_files(self):
+        kinds = " ".join(f"*.{e}" for e in INPUT_EXTS)
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose files to convert", self.out_edit.text(),
+                                                f"Video, audio, GIF ({kinds});;All files (*)")
+        if files:
+            self.url_edit.setText(files_text(files))
+
+    def _on_source_changed(self, text: str):
+        """Files in the link field: the window converts. A link (or nothing): it downloads.
+        Each mode keeps its own format and quality."""
+        converting = bool(local_files(text))
+        if converting == self.converting:
+            return
+        self._picks[self.converting] = (self.format_combo.currentText(), self.quality_combo.currentText())
+        self.converting = converting
+        fmt, quality = self._picks.get(converting, (self.format_combo.currentText(), ""))
+        self.format_combo.blockSignals(True)
+        self.format_combo.clear()
+        self.format_combo.addItems(list(CONVERT_FORMATS if converting else FORMATS))
+        self.format_combo.setCurrentText(fmt)
+        self.format_combo.blockSignals(False)
+        self._on_format_changed(self.format_combo.currentText())
+        if quality:
+            self.quality_combo.setCurrentText(quality)
+        self._show_mode()
+
+    def _show_mode(self):
+        self.download_btn.setText("Convert" if self.converting else "⬇  Download")
 
     def _browse(self):
         d = QFileDialog.getExistingDirectory(self, "Choose download folder", self.out_edit.text())
@@ -387,33 +440,37 @@ class MainWindow(QMainWindow):
         self.log_view.appendPlainText(msg.rstrip())
 
     # -------------------------------------------------------------- queue --
+    def _new_jobs(self, sources: list[str]) -> list[Job] | list[ConvertJob]:
+        """One job per link or file, with the choices on screen."""
+        common = dict(
+            ext=CONVERT_FORMATS[self.format_combo.currentText()],
+            quality=self.quality_combo.currentText(),
+            out_dir=self.out_edit.text().strip() or default_download_dir(),
+            gif_fps=int(self.gif_fps.currentText().split()[0]),
+            gif_start=self.gif_start.value(),
+            gif_duration=self.gif_dur.value(),
+        )
+        if self.converting:
+            return [ConvertJob(path=path, **common) for path in sources]
+        return [Job(url=url, cookies_browser=self.cookies_combo.currentText(),
+                    embed_metadata=self.meta_check.isChecked(), **common) for url in sources]
+
     def _add_job(self):
         raw = self.url_edit.text().strip()
-        urls = [u for u in raw.split() if u]
-        if not urls:
+        self._on_source_changed(raw)            # a file may have gone since it was picked
+        sources = local_files(raw) or raw.split()
+        if not sources:
             QMessageBox.information(self, "No link", "Paste a YouTube, X or Instagram link first.")
             return
-        bad = [u for u in urls if not u.lower().startswith(("http://", "https://"))]
-        if bad:
-            QMessageBox.warning(self, "Invalid link", f"This doesn't look like a web link:\n{bad[0]}")
+        bad = [s for s in sources if not s.lower().startswith(("http://", "https://"))]
+        if bad and not self.converting:
+            QMessageBox.warning(self, "Invalid link", f"This doesn't look like a web link or a file:\n{bad[0]}")
             return
-        out_dir = self.out_edit.text().strip() or default_download_dir()
         fmt_text = self.format_combo.currentText()
-        for url in urls:
-            job = Job(
-                url=url,
-                ext=FORMATS[fmt_text],
-                quality=self.quality_combo.currentText(),
-                out_dir=out_dir,
-                gif_fps=int(self.gif_fps.currentText().split()[0]),
-                gif_start=self.gif_start.value(),
-                gif_duration=self.gif_dur.value(),
-                cookies_browser=self.cookies_combo.currentText(),
-                embed_metadata=self.meta_check.isChecked(),
-            )
+        for job in self._new_jobs(sources):
             row = self.table.rowCount()
             self.table.insertRow(row)
-            self.table.setItem(row, COL_TITLE, QTableWidgetItem(url))
+            self.table.setItem(row, COL_TITLE, QTableWidgetItem(job.source))
             self.table.setItem(row, COL_FORMAT, QTableWidgetItem(f"{fmt_text.split()[0]} · {job.quality}"))
             self.table.setItem(row, COL_STATUS, QTableWidgetItem("Queued"))
             bar = QProgressBar()
@@ -429,10 +486,11 @@ class MainWindow(QMainWindow):
         if self.busy or not self.queue:
             return
         row, job = self.queue.pop(0)
+        self.running_job = job
         self.busy = True
         self.cancel_btn.setEnabled(True)
         self.table.item(row, COL_STATUS).setText("Starting…")
-        self._append_log(f"\n=== {job.url}  →  {job.ext.upper()} ({job.quality})")
+        self._append_log(f"\n=== {job.source}  →  {job.ext.upper()} ({job.quality})")
         self.worker.stop.clear()
         self.start_job.emit(row, job)
 
@@ -626,7 +684,8 @@ def _selftest(win, out_path: str):
         enc = subprocess.run([ff, "-hide_banner", "-encoders"], capture_output=True, text=True,
                              timeout=30, **flags).stdout
         report["encoders"] = {e: (f" {e} " in enc) for e in
-                              ("libmp3lame", "aac", "libopus", "libvpx-vp9", "gif", "pcm_s16le")}
+                              ("libx264", "libmp3lame", "aac", "libopus", "libvpx-vp9", "gif",
+                               "pcm_s16le", "flac", "png")}
         prot = subprocess.run([ff, "-hide_banner", "-protocols"], capture_output=True, text=True,
                               timeout=30, **flags).stdout
         report["https"] = "https" in prot.split()

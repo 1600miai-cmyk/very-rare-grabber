@@ -57,11 +57,11 @@ SCREEN_LAYOUT = {
     # download runs the bar is alone and just fills
     "progress": (122, 426, 476, 30),
     "filename": (132, 429, 290, 24), "stat": (400, 429, 188, 24),
-    "cancel": (158, 466, 196, 36), "openFolder": (362, 466, 200, 36),
-    "update": (176, 511, 160, 26),          # centred under CANCEL
+    "convert": (154, 466, 136, 36), "cancel": (298, 466, 104, 36), "openFolder": (410, 466, 156, 36),
+    "update": (176, 511, 160, 26),
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (382, 511, 160, 26),       # centred under OPEN FOLDER
+    "uninstall": (382, 511, 160, 26),
 }
 FALLBACK_FONT = "Departure Mono"   # only for the few signs the VT220 set lacks (… ↓ →)
 FONT_PX = 21                       # terminal text (its dot grid is 20 per em)
