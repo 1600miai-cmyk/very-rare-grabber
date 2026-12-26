@@ -36,7 +36,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev libssl-dev
+          sudo apt-get install -y nasm meson ninja-build gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev libssl-dev
           bash tools/build_ffmpeg.sh ${{ matrix.target }} ffout
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -132,7 +132,7 @@ jobs:
           import json
           r = json.load(open("selftest.json"))
           ok = (r["window"] is True and r["yt_dlp"] is True and r["https"] is True
-                and r["js_ok"] is True and r["ejs"] is True and all(r["encoders"].values()))
+                and r["js_ok"] is True and r["ejs"] is True and r["av1"] is True and all(r["encoders"].values()))
           raise SystemExit(0 if ok else "packaged app self-test failed")
           PY
       - name: Windows installer

@@ -614,6 +614,30 @@ def test_kit_files_from_picker_and_drop(clip, tmp_path, monkeypatch):
     _done(w, app)
 
 
+def test_hundreds_of_files_fit_the_link_field(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    from media_downloader.converter import files_text, local_files
+    w = _kit(app)
+    paths = [str(tmp_path / f"{'long name ' * 8}{i}.mp4") for i in range(400)]
+    for p in paths:
+        open(p, "w").close()
+    w.url_edit.setText(files_text(paths))
+    assert len(w.url_edit.text()) > 40000 and local_files(w.url_edit.text()) == paths and w.converting
+    _done(w, app)
+
+
+def test_closing_with_a_file_keeps_the_download_choices(clip):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    w.format_combo.setCurrentText("MP3 (audio)")
+    w.quality_combo.setCurrentText("320 kbps")
+    w.url_edit.setText(clip)
+    w.format_combo.setCurrentText("MKV (video)")
+    w._save_settings()
+    assert (w.settings.value("format"), w.settings.value("quality")) == ("MP3 (audio)", "320 kbps")
+    _done(w, app)
+
+
 def test_kit_convert_button_fits_the_display():
     app = QApplication.instance() or QApplication([])
     from media_downloader import kit_theme

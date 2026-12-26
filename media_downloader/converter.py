@@ -123,9 +123,11 @@ class MediaInfo:
     short_side: int = 0                 # the 1080 of 1920x1080 and of 1080x1920
 
 
-_STREAM = re.compile(r"^\s*Stream #0:\d+(?:\[\w+\])?(?:\(\w+\))?: (Video|Audio): (\w+)(.*)$", re.M)
+_STREAM = re.compile(r"^\s*Stream #0:\d+(?:\[\w+\])?(?:\([^)]*\))?: (Video|Audio): (\w+)(.*)$", re.M)
 _DURATION = re.compile(r"^\s*Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", re.M)
 _INPUT = re.compile(r"^Input #0, (\S+), from ", re.M)
+# text files that name other files: converting one someone sent would copy those into the result
+PLAYLISTS = {"hls", "concat", "dash", "imf"}
 
 
 def parse_info(text: str) -> MediaInfo:
@@ -144,6 +146,8 @@ def parse_info(text: str) -> MediaInfo:
     source = _INPUT.search(text)
     if source and re.match(r"image2|\w+_pipe\b", source[1]):
         video = None                    # a still picture
+    if source and source[1] in PLAYLISTS:
+        video = audio = None
     d = _DURATION.search(text)
     duration = int(d[1]) * 3600 + int(d[2]) * 60 + float(d[3]) if d else 0.0
     return MediaInfo(duration, video, audio, short_side)

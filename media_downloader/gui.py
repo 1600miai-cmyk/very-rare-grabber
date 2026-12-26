@@ -103,6 +103,7 @@ class MainWindow(QMainWindow):
         self.url_edit.textChanged.connect(self._on_source_changed)
         self.url_edit.setAcceptDrops(False)     # the whole window takes the drop instead
         self.setAcceptDrops(True)
+        self.url_edit.setMaxLength(2**31 - 1)   # room for hundreds of file paths
         self._load_settings()
 
         self.thread = QThread(self)
@@ -280,8 +281,10 @@ class MainWindow(QMainWindow):
     def _save_settings(self):
         s = self.settings
         s.setValue("out_dir", self.out_edit.text())
-        s.setValue("format", self.format_combo.currentText())
-        s.setValue("quality", self.quality_combo.currentText())
+        fmt, quality = self._picks[False] if self.converting else (
+            self.format_combo.currentText(), self.quality_combo.currentText())
+        s.setValue("format", fmt)       # the download choices, never the converter's
+        s.setValue("quality", quality)
         s.setValue("cookies", self.cookies_combo.currentText())
 
     def _uninstall(self):
@@ -686,6 +689,10 @@ def _selftest(win, out_path: str):
         report["encoders"] = {e: (f" {e} " in enc) for e in
                               ("libx264", "libmp3lame", "aac", "libopus", "libvpx-vp9", "gif",
                                "pcm_s16le", "flac", "png")}
+        dec = subprocess.run([ff, "-hide_banner", "-decoders"], capture_output=True, text=True,
+                             timeout=30, **flags).stdout
+        # ffmpeg's own av1 decoder needs a graphics card; macOS has libaom
+        report["av1"] = any(f" {d} " in dec for d in ("libdav1d", "libaom-av1"))
         prot = subprocess.run([ff, "-hide_banner", "-protocols"], capture_output=True, text=True,
                               timeout=30, **flags).stdout
         report["https"] = "https" in prot.split()
