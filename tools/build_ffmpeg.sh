@@ -66,6 +66,17 @@ export PKG_CONFIG_PATH=$P/lib/pkgconfig PKG_CONFIG_LIBDIR=$P/lib/pkgconfig
    --default-library=static -Denable_tools=false -Denable_tests=false >/dev/null && ninja -C out install >/dev/null)
 unset CROSS
 
+if [ "$TARGET" = linux ]; then
+  # pkg-config only looks in our own folder, so describe the system's OpenSSL there:
+  # a GPL ffmpeg refuses it unless it can see that it is version 3
+  cat > "$P/lib/pkgconfig/openssl.pc" <<EOF
+Name: OpenSSL
+Description: the system's OpenSSL
+Version: $(env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR pkg-config --modversion openssl)
+Libs: -lssl -lcrypto
+EOF
+fi
+
 cd ffmpeg
 ./configure --prefix=$P --pkg-config=pkg-config --pkg-config-flags=--static \
   --extra-cflags="-I$P/include" "${FFX[@]}" --extra-libs="-lm" \
