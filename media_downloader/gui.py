@@ -399,9 +399,14 @@ class MainWindow(QMainWindow):
             self.url_edit.setText(files_text(files))
 
     def _on_source_changed(self, text: str):
-        """Files in the link field: the window converts. A link (or nothing): it downloads.
-        Each mode keeps its own format and quality."""
-        converting = bool(local_files(text))
+        self._set_mode(self._mode_for(text))
+
+    def _mode_for(self, text: str) -> bool:
+        """Files in the link field: the window converts. A link (or nothing): it downloads."""
+        return bool(local_files(text))
+
+    def _set_mode(self, converting: bool):
+        """Each mode keeps its own format and quality."""
         if converting == self.converting:
             return
         self._picks[self.converting] = (self.format_combo.currentText(), self.quality_combo.currentText())

@@ -89,7 +89,7 @@ def test_kit_idle_and_inline_errors():
     w.url_edit.returnPressed.emit()
     assert "http" in w.name_label.text()
     assert not w.busy and not w.queue
-    w.url_edit.textEdited.emit("x")              # typing clears the error
+    w.url_edit.insert("x")                       # typing clears the error
     assert not w.url_edit.property("error")
     _done(w, app)
 
@@ -574,7 +574,9 @@ def test_kit_converts_a_file(clip, tmp_path):
     w.format_combo.setCurrentText("MKV (video)")
     assert w.quality_combo.currentText() == "Original"
     w.download_btn.click()
-    assert w.download_btn.text() == "DOWNLOAD" and w.url_prefix.text() == "LINK"   # ready for a link again
+    assert w.converting and w.url_edit.text() == ""                # still on its tab, ready for another file
+    w.download_tab.click()
+    assert w.download_btn.text() == "DOWNLOAD" and w.url_prefix.text() == "LINK"
     assert (w.format_combo.currentText(), w.quality_combo.currentText()) == ("MP3 (audio)", "320 kbps")
     assert w.format_combo.findText("MKV (video)") < 0
     _wait(app, lambda: not w.busy)
@@ -593,19 +595,21 @@ def test_kit_files_from_picker_and_drop(clip, tmp_path, monkeypatch):
     app = QApplication.instance() or QApplication([])
     w = _kit(app)
     monkeypatch.setattr(gui.QFileDialog, "getOpenFileNames", lambda *a: ([clip, clip], ""))
+    w.convert_tab.click()
     w.download_btn.click()                                         # an error on screen...
-    w.convert_btn.click()
+    assert w.name_label.text() == "Choose a file first" and not w.queue
+    w.paste_btn.click()
     assert w.converting and w.url_edit.text().count('"') == 4
     assert not w.url_edit.property("error")                        # ...goes once files are picked
     mime = QMimeData()
     mime.setUrls([QUrl.fromLocalFile(clip)])
-    w.url_edit.clear()
+    w.download_tab.click()
     assert not w.converting
     w.dropEvent(QDropEvent(QPointF(300, 260), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
     assert w.converting and os.path.samefile(w.url_edit.text(), clip)
     os.rename(clip, clip + ".moved")                                # gone before the click
     w.download_btn.click()
-    assert not w.converting and not w.queue and not w.busy
+    assert w.converting and not w.queue and not w.busy
     assert w.name_label.property("state") == "error"
     mime = QMimeData()
     mime.setText(" https://youtu.be/x ")
@@ -638,17 +642,47 @@ def test_closing_with_a_file_keeps_the_download_choices(clip):
     _done(w, app)
 
 
-def test_kit_convert_button_fits_the_display():
+def test_kit_tabs_keep_their_own_text(clip):
+    app = QApplication.instance() or QApplication([])
+    w = _kit(app)
+    assert w.download_tab.isChecked() and not w.convert_tab.isChecked()
+    w.url_edit.setText("https://youtu.be/x")
+    w.convert_tab.click()
+    assert w.convert_tab.isChecked() and not w.download_tab.isChecked()
+    assert w.url_edit.text() == "" and w.paste_btn.text() == "FILES"
+    w.convert_tab.click()                                          # the open tab stays open
+    assert w.convert_tab.isChecked() and w.converting
+    w.url_edit.setText(clip)
+    w.download_tab.click()
+    assert w.url_edit.text() == "https://youtu.be/x" and w.paste_btn.text() == "PASTE"
+    w.convert_tab.click()
+    assert w.url_edit.text() == clip
+    w.url_edit.setText("https://youtu.be/new")                     # a dropped link, then a dropped file
+    w.url_edit.setText(clip)
+    w.download_tab.click()
+    assert w.url_edit.text() == ""                                 # the old link doesn't come back
+    _done(w, app)
+
+
+def test_kit_controls_fit_the_display():
     app = QApplication.instance() or QApplication([])
     from media_downloader import kit_theme
     w = _kit(app)
-    row = [w.convert_btn, w.cancel_btn, w.open_btn]
-    for a, b in zip(row, row[1:]):
-        assert a.geometry().right() < b.geometry().left()
-    for b in row:
-        r = b.geometry()
-        assert all(kit_theme.SCREEN.contains(p.toPointF()) for p in (r.bottomLeft(), r.bottomRight()))
-        assert b.fontMetrics().horizontalAdvance(b.text()) < r.width() - 8
+    rows = [[w.download_tab, w.convert_tab], [w.url_edit, w.paste_btn], [w.format_combo, w.quality_combo],
+            [w.out_edit, w.browse_btn], [w.download_btn], [w.bar], [w.cancel_btn, w.open_btn],
+            [w.update_btn, w.uninstall_btn]]
+    for above, below in zip(rows, rows[1:]):
+        assert max(c.geometry().bottom() for c in above) < min(c.geometry().top() for c in below)
+    for row in rows:
+        for a, b in zip(row, row[1:]):
+            assert a.geometry().right() < b.geometry().left()
+        for c in row:
+            r = c.geometry()
+            assert all(kit_theme.SCREEN.contains(p.toPointF()) for p in (r.bottomLeft(), r.bottomRight()))
+    for tab in (w.download_tab, w.convert_tab):
+        tab.click()
+        for b in (w.download_tab, w.convert_tab, w.paste_btn, w.cancel_btn, w.open_btn):
+            assert b.fontMetrics().horizontalAdvance(b.text()) < b.width() - 8
     _done(w, app)
 
 

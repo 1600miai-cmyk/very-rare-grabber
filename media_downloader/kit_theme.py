@@ -48,20 +48,21 @@ def px(v: float) -> int:
 # Inside the display: a tighter layout in window pixels (the display spans x 115-607, y 190-551).
 # Rows sit on an even rhythm; everything snaps to whole pixels so the bitmap font stays crisp.
 SCREEN_LAYOUT = {
-    "title": (122, 201, 476, 31),
-    "url": (122, 244, 378, 38), "paste": (506, 244, 92, 38),
-    "format": (122, 288, 235, 38), "quality": (363, 288, 235, 38),
-    "destination": (122, 332, 378, 38), "browse": (506, 332, 92, 38),
-    "download": (122, 374, 476, 44),
+    "title": (122, 200, 476, 28),
+    "tabDownload": (122, 235, 235, 32), "tabConvert": (363, 235, 235, 32),
+    "url": (122, 275, 378, 34), "paste": (506, 275, 92, 34),
+    "format": (122, 314, 235, 34), "quality": (363, 314, 235, 34),
+    "destination": (122, 353, 378, 34), "browse": (506, 353, 92, 34),
+    "download": (122, 392, 476, 40),
     # status text sits inside the progress bar (Ready, COMPLETED !, errors); while a
     # download runs the bar is alone and just fills
-    "progress": (122, 426, 476, 30),
-    "filename": (132, 429, 290, 24), "stat": (400, 429, 188, 24),
-    "convert": (154, 466, 136, 36), "cancel": (298, 466, 104, 36), "openFolder": (410, 466, 156, 36),
-    "update": (176, 511, 160, 26),
+    "progress": (122, 438, 476, 28),
+    "filename": (132, 440, 290, 24), "stat": (400, 440, 188, 24),
+    "cancel": (158, 472, 196, 34), "openFolder": (362, 472, 200, 34),
+    "update": (176, 512, 160, 26),          # centred under CANCEL
     "secretClose": (126, 206, 30, 30),
     "secretVolume": (162, 208, 124, 26),
-    "uninstall": (382, 511, 160, 26),
+    "uninstall": (382, 512, 160, 26),       # centred under OPEN FOLDER
 }
 FALLBACK_FONT = "Departure Mono"   # only for the few signs the VT220 set lacks (… ↓ →)
 FONT_PX = 21                       # terminal text (its dot grid is 20 per em)

@@ -299,6 +299,14 @@ class PixelButton(HoverGrow, QAbstractButton):
             p.setOpacity(0.35 if not hot else 0.5)
         term_box(p, r, hot=hot, lit=lit)
         ink = QColor(T["hi"] if hot else (T["fg"] if on else T["dim"]))
+        if self.isCheckable():          # a tab: the open one is lit, the other one is dim
+            if self.isChecked():
+                shape = QPainterPath()
+                shape.addRoundedRect(r, 4, 4)
+                p.fillPath(shape, QColor(T["line"] if T["crt"] else T["fg"]))
+                ink = QColor(T["hi"] if T["crt"] else T["bg"])
+            else:
+                ink = mix(QColor(T["dim"]), QColor(T["fg"]), lit)
         if self.icon_name == "x":       # a pixel cross (the font's × fell back and looked broken)
             p.setRenderHint(QPainter.Antialiasing, False)
             u = 2

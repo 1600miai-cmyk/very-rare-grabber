@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import kit_theme as kt, sound
-from .converter import ConvertJob
+from .converter import ConvertJob, local_files
 from .core import BROWSERS, FORMATS, GIF_FPS
 from .gui import MainWindow, app_size, stored_number
 from .kit_motion import Goodbye, Hello, Swoop, no_system_animation
@@ -97,16 +97,23 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         # the bottom side button keeps the kit's stats art but opens Settings
         self.stats_btn = art("stats", "Settings", self._show_settings)
 
-        # ---- link + format
+        # ---- tabs: each one keeps what was typed in it
+        self._tab_text = {}
+        self.download_tab = pix("tabDownload", "DOWNLOAD", "Download a link", lambda: self._open_tab(False))
+        self.convert_tab = pix("tabConvert", "CONVERT", "Convert your own files", lambda: self._open_tab(True))
+        for tab in (self.download_tab, self.convert_tab):
+            tab.setCheckable(True)
+            tab.setAutoExclusive(True)
+        self.download_tab.setChecked(True)
+
+        # ---- link (or files) + format
         self.url_edit = place(QLineEdit(), "url")
         self.url_edit.setObjectName("url")
-        self.url_edit.setPlaceholderText("YouTube, X or Insta link")
-        self.url_edit.setAccessibleName("Link")
         self.url_edit.returnPressed.connect(self._add_job)
-        self.url_edit.textEdited.connect(self._clear_url_error)
+        self.url_edit.textChanged.connect(self._clear_url_error)
         self.url_edit.textEdited.connect(self._check_secret)
         self.url_prefix = prefix(self.url_edit, "LINK", "url")
-        self.paste_btn = pix("paste", "PASTE", "Paste the link from the clipboard", self._paste)
+        self.paste_btn = pix("paste", "PASTE", "", self._paste_or_pick)
 
         self.format_combo = place(KitCombo(), "format")
         self.format_combo.prefix = "FORMAT"
@@ -137,7 +144,6 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.name_label.raise_()
 
         # ---- actions
-        self.convert_btn = pix("convert", "CONVERT...", "Choose files to convert", self._pick_files)
         self.cancel_btn = pix("cancel", "CANCEL", "Cancel the download", self._cancel)
         self.cancel_btn.setEnabled(False)
         self.open_btn = pix("openFolder", "OPEN FOLDER", "Open the download folder", self._open_folder)
@@ -211,9 +217,9 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.setFixedSize(SIZE, SIZE)
         # no setMask: a mask is 1-bit and gives jagged edges; the translucent window's own
         # alpha already shapes it (and lets clicks through outside the head)
-        self.setTabOrder(self.url_edit, self.paste_btn)
-        # keyboard order follows the screen: link, format, quality, folder, then DOWNLOAD
-        for a, b in ((self.paste_btn, self.format_combo), (self.format_combo, self.quality_combo),
+        # keyboard order follows the screen: tabs, link, format, quality, folder, then DOWNLOAD
+        for a, b in ((self.download_tab, self.convert_tab), (self.convert_tab, self.url_edit),
+                     (self.url_edit, self.paste_btn), (self.paste_btn, self.format_combo), (self.format_combo, self.quality_combo),
                      (self.quality_combo, self.out_edit), (self.out_edit, self.download_btn)):
             self.setTabOrder(a, b)
         self._title = ""
@@ -221,6 +227,7 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self._job_file = ""
         self._last_status = None
         self._set_status("Ready", state="idle")
+        self._show_mode()
 
         self.format_combo.currentTextChanged.connect(self._on_format_changed)
         self._on_format_changed(self.format_combo.currentText())
@@ -357,10 +364,41 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
         self.gif_box.hide()
         self.gif_label.hide()
 
+    def _mode_for(self, text: str) -> bool:
+        """Files open the CONVERT tab and a link the DOWNLOAD tab. Anything else stays where it is."""
+        if super()._mode_for(text):
+            return True
+        return self.converting and not text.strip().lower().startswith(("http://", "https://"))
+
+    def _open_tab(self, converting: bool):
+        if converting == self.converting:
+            return
+        self._tab_text[self.converting] = self.url_edit.text()
+        text = self._tab_text.get(converting, "")
+        self._set_mode(converting)
+        self.url_edit.setText(text)
+
+    def _set_mode(self, converting: bool):
+        self._tab_text.pop(converting, None)    # what is in the field now replaces it
+        super()._set_mode(converting)
+
     def _show_mode(self):
-        self.download_btn.setText("CONVERT" if self.converting else "DOWNLOAD")
-        self.url_prefix.setText("FILE" if self.converting else "LINK")
+        on = self.converting
+        (self.convert_tab if on else self.download_tab).setChecked(True)
+        self.download_btn.setText("CONVERT" if on else "DOWNLOAD")
+        self.download_btn.setAccessibleName("Convert" if on else "Download")
+        self.url_prefix.setText("FILE" if on else "LINK")
+        self.url_edit.setPlaceholderText("Choose or drop files" if on else "YouTube, X or Insta link")
+        self.url_edit.setAccessibleName("Files" if on else "Link")
+        self.paste_btn.setText("FILES" if on else "PASTE")
+        self.paste_btn.setAccessibleName("Choose files to convert" if on else "Paste the link from the clipboard")
         self._clear_url_error()
+
+    def _paste_or_pick(self):
+        if self.converting:
+            self._pick_files()
+        else:
+            self._paste()
 
     def _new_jobs(self, sources):
         jobs = super()._new_jobs(sources)
@@ -372,8 +410,11 @@ class KitWindow(Popups, Updates, SecretMovie, MainWindow):
     def _add_job(self):
         if getattr(self, "_updating", False):      # the app is about to restart
             return self._url_error("Wait for the update")
-        self._on_source_changed(self.url_edit.text())     # a file may have gone since it was picked
-        if not self.converting:
+        if self.converting:
+            text = self.url_edit.text().strip()
+            if not local_files(text):       # a file may have gone since it was picked
+                return self._url_error("That file isn't there" if text else "Choose a file first")
+        else:
             urls = self.url_edit.text().split()
             if not urls:
                 return self._url_error("Paste a link first")
