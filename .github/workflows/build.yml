@@ -1,40 +1,82 @@
 name: Build and release
 
-# Started by hand only (Actions > Run workflow): builds Windows, macOS and Linux; each one uploads its files to the
-# GitHub release named after the version in media_downloader/__init__.py ("vX.Y.Z") as
-# soon as it is built. Every published build has its own new version: installed apps
-# offer an update when the latest release's version is higher than theirs.
+# Started by hand only (Actions > Run workflow). Publishes the version written in
+# media_downloader/__init__.py as "vX.Y.Z", which must be new: installed apps offer an update
+# when the latest release's version is higher than theirs.
+#
+# Windows comes first: its tests and its installer run side by side, and the release appears
+# only once both are good, with the Setup in it. Linux and macOS are added to it afterwards.
 
 on:
   workflow_dispatch:
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: true   # the newest run wins; each OS publishes as soon as it's built
+# No concurrency limit: a new version must not wait for, or cancel, the Mac build of the last one.
+# A version already published stops at the first job.
 
 permissions:
-  contents: write   # lets the workflow create the release
+  contents: read    # only the jobs that touch a release may write
 
 env:
   VRG_USERS_URL: ""     # build machines never count as ACTIVE USERS
+  GH_REPO: ${{ github.repository }}
 
 jobs:
-  # slim ffmpeg (tools/build_ffmpeg.sh): ~28 MB instead of ~105 MB, cached between runs
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Read version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(python3 -c 'import media_downloader as m; print(m.__version__)')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::$tag is already published. Raise __version__ in media_downloader/__init__.py."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # slim ffmpeg (tools/build_ffmpeg.sh): ~28 MB instead of ~105 MB. Compiling it takes 7 minutes
+  # and GitHub forgets its caches after a week, so each one is kept in a pre-release named after
+  # the script that made it. It is compiled again only when that script changes.
   ffmpeg:
     strategy:
       fail-fast: false
       matrix:
-        target: [windows, linux]
+        include:
+          - target: windows
+            file: ffmpeg.exe
+          - target: linux
+            file: ffmpeg
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ASSET: ffmpeg-${{ matrix.target }}.zip
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Use the one already compiled
+        id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ffmpeg-$(sha256sum tools/build_ffmpeg.sh | cut -c1-12)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release download "$tag" -p "$ASSET"; then
+            unzip -q "$ASSET" -d ffout
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - id: cache
+        if: steps.kept.outputs.found != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ffout
           key: ffmpeg-${{ matrix.target }}-${{ hashFiles('tools/build_ffmpeg.sh') }}
       - name: Build ffmpeg
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.kept.outputs.found != 'true' && steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y nasm meson ninja-build gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 libz-mingw-w64-dev zlib1g-dev libssl-dev
@@ -44,70 +86,32 @@ jobs:
             echo "::error title=ffmpeg ${{ matrix.target }}::$(tail -c 3500 build.log | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"
             exit 1
           }
+      - name: Keep it for the next versions
+        if: steps.kept.outputs.found != 'true'
+        env:
+          TAG: ${{ steps.kept.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s "ffout/${{ matrix.file }}"
+          (cd ffout && zip -q "../$ASSET" *)
+          # both targets get here at the same time: only one of them creates it
+          gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Build tool: slim ffmpeg" --notes "Used to build Rare Grabber. Not the app." || true
+          gh release upload "$TAG" "$ASSET" --clobber
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ffmpeg-${{ matrix.target }}
           path: ffout/
 
-  build:
-    needs: ffmpeg
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  windows-tests:
+    needs: [version, ffmpeg]
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      - name: Qt libraries (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3
-      - name: Install deps
-        shell: bash
-        run: |
-          python -m pip install -r requirements.txt pytest pytest-instafail
-          # PyInstaller with its launcher compiled here from source instead of the prebuilt
-          # one that many other programs share: far fewer antivirus false alarms
-          PYINSTALLER_COMPILE_BOOTLOADER=1 python -m pip install --no-binary pyinstaller "pyinstaller>=6.10"
-      - name: Slim ffmpeg
-        if: runner.os != 'macOS'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ffmpeg-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
-          path: slimff
-      - name: Use slim ffmpeg
-        if: runner.os != 'macOS'
-        shell: bash
-        run: |
-          chmod +x slimff/* || true
-          D="$PWD/slimff"
-          if [ "${{ runner.os }}" = Windows ]; then D=$(cygpath -w "$D"); fi
-          F="$D/ffmpeg"; [ "${{ runner.os }}" = Windows ] && F="$D\ffmpeg.exe"
-          echo "VRG_FFMPEG=$F" >> "$GITHUB_ENV"
-          echo "$D" >> "$GITHUB_PATH"   # tests run the app's conversions with it
-      - name: Tests
-        shell: bash
-        run: |
-          set +e
-          python -X faulthandler -m pytest -v --instafail -rfE --tb=short --junitxml=report.xml -p no:cacheprovider -o faulthandler_timeout=120
-          c=$?
-          if [ $c -ne 0 ]; then python -c "
-          import xml.etree.ElementTree as E
-          import os; os.path.exists('report.xml') or exit(0)
-          for tc in E.parse('report.xml').iter('testcase'):
-              for f in list(tc.iter('failure')) + list(tc.iter('error')):
-                  print('FAILED', tc.get('classname'), tc.get('name')); print((f.text or f.get('message') or '')[-3000:])
-          "; fi
-          exit $c
-        env:
-          QT_QPA_PLATFORM: offscreen
-          PYTHONUTF8: "1"
-          PYTHONIOENCODING: utf-8
+      - uses: ./.github/actions/prepare
+      - uses: ./.github/actions/test
       - name: Real YouTube / X / Instagram downloads (report)
-        if: runner.os == 'Windows'
         continue-on-error: true
         timeout-minutes: 10
         env:
@@ -115,34 +119,16 @@ jobs:
         run: |
           python tools/get_qjs.py
           python tools/check_real_downloads.py real-downloads
-      - name: Build
-        run: python build.py
-      - name: Check the packaged app
-        shell: bash
-        env:
-          QT_QPA_PLATFORM: offscreen
-          VRG_MUTE: "1"
-          VRG_ALLOW_ADMIN: "1"
-          VRG_SELFTEST: ${{ github.workspace }}/selftest.json
-        run: |
-          rm -rf slimff   # the packaged app must use its own bundled tools
-          case "${{ runner.os }}" in
-            Windows) EXE=dist/VeryRareGrabber/VeryRareGrabber.exe;;
-            macOS) EXE=dist/VeryRareGrabber.app/Contents/MacOS/VeryRareGrabber;;
-            *) EXE=dist/VeryRareGrabber/VeryRareGrabber;;
-          esac
-          "$EXE" &
-          for i in $(seq 1 90); do [ -f selftest.json ] && break; sleep 1; done
-          cat selftest.json
-          python - <<'PY'
-          import json
-          r = json.load(open("selftest.json"))
-          ok = (r["window"] is True and r["yt_dlp"] is True and r["https"] is True
-                and r["js_ok"] is True and r["ejs"] is True and r["av1"] is True and all(r["encoders"].values()))
-          raise SystemExit(0 if ok else "packaged app self-test failed")
-          PY
+
+  windows-installer:
+    needs: [version, ffmpeg]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/prepare
+      - uses: ./.github/actions/package
       - name: Windows installer
-        if: runner.os == 'Windows'
         shell: bash
         run: |
           VER=$(python -c "import media_downloader as m; print(m.__version__)")
@@ -151,49 +137,78 @@ jobs:
           "$ISCC" "//DAppVersion=$VER" installer/windows.iss
       # the install window shared by every Rare app, in front of the same Setup
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: runner.os == 'Windows'
         with:
           repository: 1600miai-cmyk/rare-launcher
           path: rare-launcher
       - name: Rare window
-        if: runner.os == 'Windows'
         run: |
           $ver = python -c "import media_downloader as m; print(m.__version__)"
           if (!$ver) { throw "No version found" }
           ./rare-launcher/tools/wrap.ps1 very-rare-grabber $ver dist/VeryRareGrabber-Setup.exe media_downloader/icon.ico
       - name: Windows install, reinstall, update and uninstall check
-        if: runner.os == 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
           VRG_MUTE: "1"
           VRG_ALLOW_ADMIN: "1"
         run: python tools/check_windows_install.py dist/VeryRareGrabber-Setup.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VeryRareGrabber-Windows
+          compression-level: 0     # already compressed
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.exe
+
+  publish:
+    needs: [version, windows-tests, windows-installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: VeryRareGrabber-Windows
+          path: dist
+      # the release stays a draft until every file is in it
+      # --latest: by number alone, GitHub would keep v2.1.3 as the latest
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$TAG" dist/VeryRareGrabber-Setup.exe dist/VeryRareGrabber-windows.zip
+          --target "$GITHUB_SHA" --title "Rare Grabber $TAG" --notes "" --latest
+
+  # GitHub often has no Mac free and gives up after 15 minutes: Windows never waits for these
+  others:
+    needs: [version, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/prepare
+      - uses: ./.github/actions/test
+      - uses: ./.github/actions/package
       - name: macOS disk image
         if: runner.os == 'macOS'
         run: |
           mkdir -p dmg && cp -R dist/VeryRareGrabber.app dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Rare Grabber" -srcfolder dmg -ov -format UDZO dist/VeryRareGrabber-macos.dmg
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: VeryRareGrabber-${{ runner.os }}
-          path: |
-            dist/*.zip
-            dist/*.exe
-            dist/*.dmg
-      # each OS publishes its own files as soon as it is built, so a slow or busy macOS
-      # runner never holds back the Windows installer
-      - name: Read version
-        id: v
+      - name: Add to the release
         shell: bash
-        run: echo "tag=v$(python -c 'import media_downloader as m; print(m.__version__)')" >> "$GITHUB_OUTPUT"
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ steps.v.outputs.tag }}
-          name: Rare Grabber ${{ steps.v.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          make_latest: true   # explicit: by number alone, GitHub would keep v2.1.3 as the latest
-          fail_on_unmatched_files: false
-          files: |
-            dist/*.zip
-            dist/*.exe
-            dist/*.dmg
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FILES=(dist/*.zip)       # what installed copies update from
+          if [ "${{ runner.os }}" = macOS ]; then FILES+=(dist/VeryRareGrabber-macos.dmg); fi
+          gh release upload "$TAG" "${FILES[@]}" --clobber

@@ -1,0 +1,32 @@
+name: Package
+description: Builds the app and checks that the packaged copy works
+runs:
+  using: composite
+  steps:
+    - name: Build
+      shell: bash
+      run: python build.py
+    - name: Check the packaged app
+      shell: bash
+      env:
+        QT_QPA_PLATFORM: offscreen
+        VRG_MUTE: "1"
+        VRG_ALLOW_ADMIN: "1"
+        VRG_SELFTEST: ${{ github.workspace }}/selftest.json
+      run: |
+        rm -rf slimff   # the packaged app must use its own bundled tools
+        case "${{ runner.os }}" in
+          Windows) EXE=dist/VeryRareGrabber/VeryRareGrabber.exe;;
+          macOS) EXE=dist/VeryRareGrabber.app/Contents/MacOS/VeryRareGrabber;;
+          *) EXE=dist/VeryRareGrabber/VeryRareGrabber;;
+        esac
+        "$EXE" &
+        for i in $(seq 1 90); do [ -f selftest.json ] && break; sleep 1; done
+        cat selftest.json
+        python - <<'PY'
+        import json
+        r = json.load(open("selftest.json"))
+        ok = (r["window"] is True and r["yt_dlp"] is True and r["https"] is True
+              and r["js_ok"] is True and r["ejs"] is True and r["av1"] is True and all(r["encoders"].values()))
+        raise SystemExit(0 if ok else "packaged app self-test failed")
+        PY

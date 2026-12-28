@@ -1,0 +1,23 @@
+name: Test
+description: Runs the whole test suite
+runs:
+  using: composite
+  steps:
+    - name: Tests
+      shell: bash
+      run: |
+        set +e
+        python -X faulthandler -m pytest -v --instafail -rfE --tb=short --junitxml=report.xml -p no:cacheprovider -o faulthandler_timeout=120
+        c=$?
+        if [ $c -ne 0 ]; then python -c "
+        import xml.etree.ElementTree as E
+        import os; os.path.exists('report.xml') or exit(0)
+        for tc in E.parse('report.xml').iter('testcase'):
+            for f in list(tc.iter('failure')) + list(tc.iter('error')):
+                print('FAILED', tc.get('classname'), tc.get('name')); print((f.text or f.get('message') or '')[-3000:])
+        "; fi
+        exit $c
+      env:
+        QT_QPA_PLATFORM: offscreen
+        PYTHONUTF8: "1"
+        PYTHONIOENCODING: utf-8
