@@ -16,6 +16,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from . import x_posts
+
 # yt-dlp is heavy to import (~0.5 s, more on a cold disk): it is loaded on first use, or ahead
 # of time by preload() while the start-up screen shows.
 
@@ -417,7 +419,7 @@ class Downloader:
             ydl = yt_dlp.YoutubeDL(o)
             try:
                 try:
-                    info = ydl.extract_info(self.job.url, download=False)
+                    info = x_posts.extract_info(ydl, self.job.url, self.on_log)
                 except Exception as e:
                     if self.cancel_event.is_set():
                         raise

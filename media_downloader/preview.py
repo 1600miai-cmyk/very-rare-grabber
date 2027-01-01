@@ -9,6 +9,7 @@ import subprocess
 import threading
 from typing import Callable, Optional
 
+from . import x_posts
 from .core import _no_window_kwargs, find_ffmpeg, js_runtime_opts
 
 PREVIEW_FORMAT = "bv*[height<=480]/b[height<=480]/wv*/w/b"
@@ -23,7 +24,7 @@ def resolve(url: str) -> dict:
     opts.update(js_runtime_opts())
     import yt_dlp
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = x_posts.extract_info(ydl, url)
         if info.get("_type") == "playlist":
             entries = [e for e in (info.get("entries") or []) if e]
             if not entries:
